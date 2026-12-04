@@ -1,0 +1,4 @@
+# Extras: the Claude reader and the test suite
+-r requirements.txt
+anthropic>=2.17
+pytest>=8

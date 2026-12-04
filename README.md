@@ -22,9 +22,11 @@ a different flow:
 
 ## Quick start (no API key needed)
 
-**Windows:** double-click `start.bat` in this folder. It installs what's needed,
-creates the fake faxes on first run, starts the app and opens your browser.
-**Mac/Linux:** run `./start.sh`.
+**Windows:** double-click `start.bat` in this folder. It checks Python, installs
+what's needed, creates the fake faxes on first run, finds a free port, starts the
+app and opens your browser. If anything fails, the window stays open and explains
+why, and details are saved to `startup-log.txt`.
+**Mac/Linux:** run `./start.sh` (or `python3 run.py`).
 
 Or step by step:
 
@@ -44,6 +46,7 @@ can demo the review screen offline and see why every field needs a human look.
 ## Using Claude for extraction
 
 ```bash
+pip install -r requirements-dev.txt
 ant auth login            # or: export ANTHROPIC_API_KEY=...
 export HEALTHOS_EXTRACTOR=claude
 python -m evals.run_eval --extractor claude --limit 5 --yes   # small, paid test first

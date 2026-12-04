@@ -1,41 +1,37 @@
 @echo off
-REM Double-click this file to start the healthOS demo on Windows.
-REM It always runs from the folder this file is in, so you don't need to "cd" anywhere.
+REM Double-click to start the healthOS demo on Windows.
+REM Runs from this file's own folder, so no "cd" is needed.
 cd /d "%~dp0"
 title healthOS demo
 
-where python >nul 2>nul
-if errorlevel 1 (
-  where py >nul 2>nul
-  if errorlevel 1 (
-    echo Python is not installed. Get it from https://www.python.org/downloads/
-    echo During setup, tick "Add python.exe to PATH". Then double-click this file again.
-    pause
-    exit /b 1
-  )
-  set PY=py
-) else (
-  set PY=python
-)
-
-echo Installing / checking requirements (first run takes a minute)...
-%PY% -m pip install --quiet --disable-pip-version-check -r requirements.txt
-if errorlevel 1 (
-  echo Could not install requirements. Copy the error above and send it to the team.
+if not exist "run.py" (
+  echo.
+  echo  PROBLEM: run.py was not found next to start.bat.
+  echo  If you opened the ZIP without extracting it, right-click the ZIP,
+  echo  choose "Extract All...", open the extracted folder and run start.bat there.
+  echo.
   pause
   exit /b 1
 )
 
-if not exist "data\synthetic\manifest.json" (
-  echo Creating 60 fake faxes...
-  %PY% -m pharmafax.synthetic --n 60 --seed 42
+REM Prefer the "py" launcher: it avoids the Microsoft Store "python" shortcut.
+where py >nul 2>nul
+if not errorlevel 1 (
+  py -3 run.py
+  goto done
+)
+python -c "import sys" >nul 2>nul
+if not errorlevel 1 (
+  python run.py
+  goto done
 )
 
 echo.
-echo Starting healthOS at http://127.0.0.1:8000
-echo Your browser will open in a few seconds. Keep this window open while you use the app.
-echo To stop: close this window, or press Ctrl+C.
+echo  PROBLEM: Python is not installed (or only the Microsoft Store shortcut is).
+echo  Install it from https://www.python.org/downloads/
+echo  During setup, tick "Add python.exe to PATH". Then double-click start.bat again.
 echo.
-start "" /b cmd /c "timeout /t 4 >nul & start http://127.0.0.1:8000"
-%PY% -m uvicorn pharmafax.app:create_app --factory
+
+:done
+echo.
 pause

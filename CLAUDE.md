@@ -44,7 +44,8 @@ field against the page and approves it. Every action is logged.
 ## Commands
 
 ```bash
-pip install -r requirements.txt
+pip install -r requirements-dev.txt                        # app + Claude reader + tests
+python run.py                                              # start the demo (what start.bat runs)
 python -m pharmafax.synthetic --n 60 --seed 42             # make fake faxes in ./data
 python -m uvicorn pharmafax.app:create_app --factory --reload         # http://127.0.0.1:8000
 python -m pytest -q                                         # tests
