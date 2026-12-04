@@ -1,48 +1,47 @@
-<!DOCTYPE html>
+{% from "_icons.html" import icon %}<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{% block title %}Fax intake{% endblock %} · healthOS prototype</title>
-<style>
-  :root { --ink:#1b1f24; --muted:#5b6470; --line:#d9dde3; --bg:#f6f7f9; --warn:#fff4d6; --warn-line:#e6b94a;
-          --ok:#e3f4e8; --bad:#fde4e4; --accent:#1f5fbf; }
-  * { box-sizing: border-box; }
-  body { margin:0; font:15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; color:var(--ink); background:var(--bg); }
-  header { background:#fff; border-bottom:1px solid var(--line); padding:10px 20px; display:flex; gap:20px; align-items:center; }
-  header a { color:var(--ink); text-decoration:none; font-weight:600; }
-  header nav a { font-weight:400; margin-right:14px; color:var(--accent); }
-  .banner { background:#222; color:#fff; padding:6px 20px; font-size:13px; }
-  .banner b { color:#ffd54a; }
-  main { padding:20px; max-width:1400px; margin:0 auto; }
-  .flash { padding:10px 14px; border-radius:6px; margin-bottom:14px; }
-  .flash.ok { background:var(--ok); } .flash.err { background:var(--bad); }
-  table { border-collapse:collapse; width:100%; background:#fff; }
-  th, td { text-align:left; padding:7px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
-  th { font-size:12px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
-  .pill { display:inline-block; padding:1px 8px; border-radius:10px; font-size:12px; background:#eceff3; }
-  .pill.needs_review { background:var(--warn); } .pill.approved { background:var(--ok); }
-  .pill.rejected, .pill.blocked { background:var(--bad); }
-  button, .btn { font:inherit; padding:7px 14px; border-radius:6px; border:1px solid var(--line); background:#fff; cursor:pointer; }
-  button.primary { background:var(--accent); color:#fff; border-color:var(--accent); }
-  input[type=text], select, textarea { font:inherit; padding:5px 8px; border:1px solid var(--line); border-radius:5px; width:100%; }
-  .muted { color:var(--muted); font-size:13px; }
-</style>
+<title>{% block title %}Fax intake{% endblock %} · healthOS</title>
+<link rel="stylesheet" href="/static/app.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230e7c6b'/%3E%3Cpath d='M16 9v14M9 16h14' stroke='white' stroke-width='3.5' stroke-linecap='round'/%3E%3C/svg%3E">
 </head>
 <body>
-<div class="banner">
-  <b>SYNTHETIC DATA ONLY.</b> Prototype. Do not enter real patient information.
-  Extractor: <b>{{ extractor_mode }}</b>{% if extractor_mode == "mock" %} (no AI call, built-in answers with deliberate mistakes){% endif %}.
-  Administrative tool: clinical decisions remain with the licensed pharmacist.
+<div class="shell">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></div>
+      <div>healthOS<small>Pharmacy fax intake</small></div>
+    </div>
+    <nav class="nav">
+      <div class="nav-label">Workspace</div>
+      <a href="/" class="{% if active == 'inbox' %}active{% endif %}">{{ icon("inbox") }} Inbox</a>
+      <a href="/audit" class="{% if active == 'audit' %}active{% endif %}">{{ icon("log") }} Audit log</a>
+    </nav>
+    <div class="sidebar-foot">
+      Reader: <b>{{ "Mock (offline)" if extractor_mode == "mock" else "Claude" }}</b><br>
+      {% if reviewer %}Signed as <b>{{ reviewer }}</b>{% else %}Prototype · no sign-in{% endif %}
+    </div>
+  </aside>
+
+  <div class="main">
+    <div class="envbar" role="note">
+      <span class="dot"></span>
+      <span><b>Synthetic data only.</b> Demo environment. Never enter real patient information.</span>
+      <span class="spacer"></span>
+      <span>Administrative tool · clinical decisions stay with the pharmacist</span>
+    </div>
+    <div class="page">
+      {% block body %}{% endblock %}
+    </div>
+  </div>
 </div>
-<header>
-  <a href="/">healthOS · Fax intake</a>
-  <nav><a href="/">Inbox</a><a href="/audit">Audit log</a></nav>
-</header>
-<main>
-  {% if msg %}<div class="flash ok">{{ msg }}</div>{% endif %}
-  {% if err %}<div class="flash err">{{ err }}</div>{% endif %}
-  {% block body %}{% endblock %}
-</main>
+
+<div class="toasts" aria-live="polite">
+  {% if msg %}<div class="toast ok">{{ icon("check-circle") }}<div>{{ msg }}</div><button class="x" aria-label="Dismiss">&times;</button></div>{% endif %}
+  {% if err %}<div class="toast err" role="alert">{{ icon("alert") }}<div>{{ err }}</div><button class="x" aria-label="Dismiss">&times;</button></div>{% endif %}
+</div>
+<script src="/static/app.js" defer></script>
 </body>
 </html>

@@ -220,7 +220,7 @@ def draft_missing_info_fax(conn, doc_id: int, reviewer: str) -> int:
         f"RE: Prescription for {final.get('patient_name') or '(patient)'}"
         f" - {final.get('drug_name') or '(medication)'}"
         f"{' dated ' + final['date_written'] if final.get('date_written') else ''}\n\n"
-        "We received the above prescription but cannot process it until the following\n"
+        "We received the above prescription but cannot process it until the following "
         "information is provided. Please complete and fax back:\n\n"
         f"{items}\n\n"
         "Thank you.\n"

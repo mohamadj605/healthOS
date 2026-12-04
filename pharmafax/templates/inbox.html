@@ -1,30 +1,93 @@
 {% extends "base.html" %}
+{% from "_icons.html" import icon %}
 {% block title %}Inbox{% endblock %}
 {% block body %}
-<div style="display:flex; gap:10px; align-items:center; margin-bottom:16px;">
-  <form method="post" action="/ingest"><button>Load synthetic faxes</button></form>
-  <form method="post" action="/process-all"><button class="primary">Draft fields for all new faxes</button></form>
-  <span class="muted">
-    {% for s in ["new", "needs_review", "approved", "rejected", "blocked"] %}
-      {{ s.replace("_", " ") }}: <b>{{ counts.get(s, 0) }}</b>{% if not loop.last %} · {% endif %}
-    {% endfor %}
-  </span>
+{% set review_n = counts.get("needs_review", 0) %}
+{% set new_n = counts.get("new", 0) %}
+{% set approved_n = counts.get("approved", 0) %}
+{% set closed_n = counts.get("rejected", 0) + counts.get("blocked", 0) %}
+
+<div class="page-head">
+  <div>
+    <h1>Fax inbox</h1>
+    <p>Incoming faxes are read into draft fields. Check each one against the page, then approve.</p>
+  </div>
+  <div class="btn-group">
+    <form method="post" action="/ingest"><button class="btn">{{ icon("download") }} Load synthetic faxes</button></form>
+    <form method="post" action="/process-all">
+      <button class="btn btn-primary" {% if not new_n %}disabled{% endif %}>{{ icon("sparkles") }} Draft fields for all new faxes{% if new_n %} ({{ new_n }}){% endif %}</button>
+    </form>
+  </div>
 </div>
-{% if not docs %}
-  <p>No faxes yet. Generate them with <code>python -m pharmafax.synthetic</code>, then click <b>Load synthetic faxes</b>.</p>
-{% else %}
-<table>
-  <tr><th>#</th><th>File</th><th>Received</th><th>Type</th><th>Status</th><th>Note</th></tr>
-  {% for d in docs %}
-  <tr>
-    <td><a href="/doc/{{ d.id }}">{{ d.id }}</a></td>
-    <td><a href="/doc/{{ d.id }}">{{ d.filename }}</a></td>
-    <td class="muted">{{ d.received_at }}</td>
-    <td>{{ (d.document_type or "").replace("_", " ") }}</td>
-    <td><span class="pill {{ d.status }}">{{ d.status.replace("_", " ") }}</span></td>
-    <td class="muted">{{ d.status_note or "" }}</td>
-  </tr>
-  {% endfor %}
-</table>
-{% endif %}
+
+<div class="kpis">
+  <a class="card kpi {% if review_n %}cta{% endif %}" href="{% if review_n %}/doc/{{ (docs|selectattr('status','equalto','needs_review')|first).id }}{% else %}#status=needs_review{% endif %}" style="color:inherit;text-decoration:none">
+    <div class="label"><span class="ico amber">{{ icon("clock") }}</span> Waiting for review</div>
+    <div class="value">{{ review_n }}</div>
+    <div class="hint">{% if review_n %}Start reviewing &rarr;{% else %}Queue is clear{% endif %}</div>
+  </a>
+  <div class="card kpi">
+    <div class="label"><span class="ico green">{{ icon("check-circle") }}</span> Approved</div>
+    <div class="value">{{ approved_n }}</div>
+    <div class="hint">{{ incomplete }} incomplete, need prescriber follow-up</div>
+  </div>
+  <div class="card kpi">
+    <div class="label"><span class="ico blue">{{ icon("edit") }}</span> Fields corrected</div>
+    <div class="value">{{ edits }}</div>
+    <div class="hint">Changes reviewers made to AI drafts</div>
+  </div>
+  <div class="card kpi">
+    <div class="label"><span class="ico slate">{{ icon("mail") }}</span> Follow-up drafts</div>
+    <div class="value">{{ drafts }}</div>
+    <div class="hint">Missing-info faxes ready to send manually</div>
+  </div>
+</div>
+
+<div class="card">
+  <div class="toolbar">
+    <div class="tabs" role="tablist">
+      <button class="tab active" data-filter="all">All <span class="n">{{ total }}</span></button>
+      <button class="tab" data-filter="needs_review">Needs review <span class="n">{{ review_n }}</span></button>
+      <button class="tab" data-filter="new">New <span class="n">{{ new_n }}</span></button>
+      <button class="tab" data-filter="approved">Approved <span class="n">{{ approved_n }}</span></button>
+      <button class="tab" data-filter="closed">Rejected / blocked <span class="n">{{ closed_n }}</span></button>
+    </div>
+    <label class="search">{{ icon("search") }}<span class="sr-only">Search</span>
+      <input id="doc-search" class="input" type="search" placeholder="Search file, type or note   ( / )">
+    </label>
+  </div>
+
+  {% if not docs %}
+    <div class="empty">
+      <div class="art">{{ icon("inbox") }}</div>
+      <h2>No faxes yet</h2>
+      <p>Generate fake faxes with <code>python -m pharmafax.synthetic</code>, then load them into the inbox.</p>
+      <form method="post" action="/ingest"><button class="btn btn-primary">{{ icon("download") }} Load synthetic faxes</button></form>
+    </div>
+  {% else %}
+  <table class="table" id="doc-table">
+    <thead><tr><th>Document</th><th>Type</th><th>Status</th><th>Flags</th><th>Received</th><th>Notes</th></tr></thead>
+    <tbody>
+    {% for d in docs %}
+      {% set tlabel = type_labels.get(d.document_type, "") %}
+      <tr class="clickable" data-href="/doc/{{ d.id }}" data-status="{{ d.status }}"
+          data-search="{{ (d.filename ~ ' ' ~ tlabel ~ ' ' ~ (d.status_note or '') ~ ' ' ~ d.status)|lower }}">
+        <td><div class="doc-cell">
+          <div class="thumb" style="background-image:url('/doc/{{ d.id }}/image')"></div>
+          <div><a class="name" href="/doc/{{ d.id }}">{{ d.filename }}</a><div class="muted small">#{{ d.id }}</div></div>
+        </div></td>
+        <td>{% if tlabel %}<span class="badge type">{{ tlabel }}</span>{% else %}<span class="muted">Not read yet</span>{% endif %}</td>
+        <td><span class="badge {{ d.status }}">{{ d.status.replace("_", " ")|capitalize }}</span></td>
+        <td>{% if d.status == "new" %}<span class="muted">&mdash;</span>
+            {% else %}<span class="flag-count {% if not d.flagged %}zero{% endif %}">{% if d.flagged %}{{ icon("flag", 14) }}{% endif %}{{ d.flagged }} flagged</span>{% endif %}</td>
+        <td class="muted small num">{{ d.received_at[:16] }}</td>
+        <td class="small">{% if d.status_note %}<span class="{% if d.status == 'approved' %}muted{% endif %}">{{ d.status_note }}</span>{% endif %}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <div id="no-match" class="empty" hidden><h2>Nothing matches</h2><p>Try another tab or clear the search.</p></div>
+  {% endif %}
+</div>
+<p class="shortcuts" style="margin-top:12px"><span><kbd>/</kbd> search</span><span>Click a row to open it</span></p>
 {% endblock %}

@@ -164,4 +164,4 @@ def test_web_review_flow(env):
     form.update(reviewer="Sam", document_type=doc["document_type"])
     r = client.post("/doc/1/approve", data=form)
     assert r.status_code == 200 and "Transcription approved" in r.text
-    assert "user:Sam" in client.get("/audit").text
+    assert "<b>Sam</b>" in client.get("/audit").text

@@ -34,6 +34,21 @@ FIELDS: dict[str, str] = {
 
 FIELD_NAMES = tuple(FIELDS)
 
+# How fields are grouped on the review screen.
+FIELD_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("Patient", ("patient_name", "patient_dob", "patient_health_card", "patient_phone")),
+    ("Medication (as written)", ("drug_name", "strength", "dosage_form", "directions", "quantity", "refills", "date_written")),
+    ("Prescriber", ("prescriber_name", "prescriber_registration_no", "clinic_name", "prescriber_phone", "prescriber_fax", "signature_present")),
+    ("Refill response", ("refill_decision",)),
+)
+assert sorted(n for _, names in FIELD_GROUPS for n in names) == sorted(FIELDS)
+
+DOCUMENT_TYPE_LABELS = {
+    "new_prescription": "New prescription",
+    "refill_authorization_response": "Refill response",
+    "other": "Other",
+}
+
 # Fields a document of each type must have before it is complete. These are
 # administrative completeness checks (is the paperwork filled in), not
 # clinical checks.

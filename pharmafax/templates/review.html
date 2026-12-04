@@ -1,126 +1,207 @@
 {% extends "base.html" %}
-{% block title %}Fax #{{ doc.id }}{% endblock %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ doc.filename }}{% endblock %}
 {% block body %}
-<style>
-  .split { display:grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap:20px; align-items:start; }
-  .doc-img { background:#fff; border:1px solid var(--line); position:sticky; top:10px; max-height:calc(100vh - 30px); overflow:auto; }
-  .doc-img img { width:100%; display:block; cursor:zoom-in; }
-  .doc-img img.zoom { width:180%; cursor:zoom-out; }
-  .panel { background:#fff; border:1px solid var(--line); border-radius:8px; padding:16px; }
-  .frow { display:grid; grid-template-columns: 190px 1fr 74px; gap:8px; padding:8px; border-bottom:1px solid var(--line); align-items:start; }
-  .frow.attn { background:var(--warn); border-left:4px solid var(--warn-line); }
-  .frow label { font-size:13px; font-weight:600; }
-  .req { color:#b3261e; }
-  .src { font-size:12px; color:var(--muted); margin-top:3px; font-style:italic; }
-  .conf { font-size:12px; text-align:center; }
-  .conf.low { color:#8a5a00; font-weight:600; }
-  .confirm { font-size:12px; margin-top:4px; display:block; }
-  .actions { display:flex; gap:10px; margin-top:14px; align-items:center; flex-wrap:wrap; }
-  pre.draft { white-space:pre-wrap; background:#fafafa; border:1px dashed var(--line); padding:10px; font-size:13px; }
-  details summary { cursor:pointer; color:var(--accent); margin-top:14px; }
-</style>
+{% set tlabel = type_labels.get(doc.document_type, "Not read yet") %}
 
-<p><a href="/">&larr; Inbox</a> · <b>{{ doc.filename }}</b>
-  · <span class="pill {{ doc.status }}">{{ doc.status.replace("_", " ") }}</span>
-  {% if doc.extractor %}<span class="muted">· drafted by {{ doc.extractor }}</span>{% endif %}
-  {% if next_id %} · <a href="/doc/{{ next_id }}">Next to review &rarr;</a>{% endif %}</p>
-
-<div class="split">
-  <div class="doc-img"><img src="/doc/{{ doc.id }}/image" alt="Fax page" onclick="this.classList.toggle('zoom')"></div>
-
+<div class="page-head">
   <div>
-  {% if doc.status == "new" %}
-    <div class="panel">
-      <p>This fax has not been read yet.</p>
-      <form method="post" action="/doc/{{ doc.id }}/process"><button class="primary">Draft fields</button></form>
+    <div class="crumbs"><a href="/">Inbox</a> <span>/</span> <span>{{ doc.filename }}</span></div>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+      <h1>{{ tlabel if doc.document_type else "Unread fax" }}</h1>
+      <span class="badge {{ doc.status }}">{{ doc.status.replace("_", " ")|capitalize }}</span>
+      {% if doc.extractor %}<span class="badge plain type">Drafted by {{ "mock reader" if doc.extractor == "mock" else doc.extractor }}</span>{% endif %}
     </div>
+  </div>
+  <div class="btn-group">
+    {% if doc.status == "needs_review" %}<span class="muted small">{{ queue_left }} in review queue</span>{% endif %}
+    {% if prev_id %}<a class="btn btn-sm" href="/doc/{{ prev_id }}" data-nav-prev title="Previous in queue (K)">{{ icon("chev-left") }} Prev</a>{% endif %}
+    {% if next_id %}<a class="btn btn-sm" href="/doc/{{ next_id }}" data-nav-next title="Next in queue (J)">Next {{ icon("chev-right") }}</a>{% endif %}
+  </div>
+</div>
+
+<div class="workspace">
+  <!-- Document viewer -->
+  <section class="card viewer" aria-label="Fax page">
+    <div class="viewer-bar">
+      <button class="btn btn-ghost btn-icon" id="zoom-out" title="Zoom out (-)">{{ icon("zoom-out") }}</button>
+      <span class="zoom-val" id="zoom-val">100%</span>
+      <button class="btn btn-ghost btn-icon" id="zoom-in" title="Zoom in (+)">{{ icon("zoom-in") }}</button>
+      <button class="btn btn-ghost btn-sm" id="zoom-fit" title="Fit width (0)">{{ icon("maximize") }} Fit</button>
+      <button class="btn btn-ghost btn-sm" id="rotate" title="Rotate">{{ icon("rotate") }} Rotate</button>
+      <span class="spacer"></span>
+      <span class="muted small">{{ doc.filename }} · received {{ doc.received_at[:16] }}</span>
+    </div>
+    <div class="viewer-stage" id="viewer-stage">
+      <img id="doc-image" src="/doc/{{ doc.id }}/image" alt="Faxed page {{ doc.filename }}">
+    </div>
+  </section>
+
+  <!-- Right panel -->
+  <div class="panel-stack">
+  {% if doc.status == "new" %}
+    <div class="card"><div class="empty">
+      <div class="art">{{ icon("sparkles") }}</div>
+      <h2>This fax hasn't been read yet</h2>
+      <p>Draft the fields to start reviewing. Nothing is saved as final until a person approves it.</p>
+      <form method="post" action="/doc/{{ doc.id }}/process"><button class="btn btn-primary">{{ icon("sparkles") }} Draft fields</button></form>
+    </div></div>
 
   {% elif doc.status == "blocked" %}
-    <div class="panel"><p><b>Blocked:</b> {{ doc.status_note }}</p>
-      <p class="muted">This prototype only accepts generator-made synthetic documents. Nothing from this fax was stored.</p></div>
+    <div class="banner bad">{{ icon("shield") }}<div><b>Blocked: possible real patient data</b>{{ doc.status_note }}.
+      This prototype only accepts generator-made synthetic documents, and nothing from this fax was stored.</div></div>
 
   {% elif doc.status == "needs_review" %}
-    <form method="post" action="/doc/{{ doc.id }}/approve" class="panel">
-      <p class="muted" style="margin-top:0">Check each field against the fax. Yellow rows were flagged (low confidence or a
-        required field is empty) and must be ticked before you can approve. Approving means the transcription matches the
-        page. Whether to fill the prescription is still your professional decision.</p>
-      <div class="frow" style="grid-template-columns:190px 1fr">
-        <label>Document type</label>
-        <select name="document_type">
-          {% for t in doc_types %}<option value="{{ t }}" {% if t == doc.document_type %}selected{% endif %}>{{ t.replace("_", " ") }}</option>{% endfor %}
+    <div class="card progress-card {% if not attention %}done{% endif %}" id="progress-card">
+      <div class="progress-row">
+        <b>Flagged fields checked</b>
+        <span class="muted"><span id="progress-count">0 of {{ attention|length }}</span></span>
+      </div>
+      <div class="progress"><span id="progress-bar" style="width:{% if attention %}0{% else %}100{% endif %}%"></span></div>
+      <div class="note">{{ icon("info") }}<span>Highlighted fields were unclear or missing. Check each against the fax and tick it.
+        Approving confirms the transcription matches the page. Whether to fill the prescription stays your professional decision.</span></div>
+    </div>
+
+    <form method="post" action="/doc/{{ doc.id }}/approve" class="card" id="review-form">
+      <div class="card-head">
+        <h2>Transcription</h2>
+        <select name="document_type" class="input" style="width:auto" aria-label="Document type">
+          {% for t in doc_types %}<option value="{{ t }}" {% if t == doc.document_type %}selected{% endif %}>{{ type_labels[t] }}</option>{% endfor %}
         </select>
       </div>
-      {% for name, label in labels.items() %}
-        {% set f = fields[name] %}
-        <div class="frow {% if name in attention %}attn{% endif %}">
-          <label for="v_{{ name }}">{{ label }}{% if name in required %} <span class="req" title="required">*</span>{% endif %}</label>
-          <div>
+
+      {% for group_name, names in groups %}
+      <div class="group">
+        <h3>{{ group_name }}</h3>
+        {% for name in names %}
+          {% set f = fields[name] %}
+          {% set flagged = name in attention %}
+          <div class="field {% if flagged %}flagged{% endif %}">
+            <div class="field-top">
+              <label for="v_{{ name }}">{{ labels[name] }}</label>
+              <span class="edited-tag">Edited</span>
+              <span class="badges">
+                {% if name in required %}<span class="badge req">Required</span>{% endif %}
+                {% if flagged and not f.ai_value %}<span class="badge warn">Missing</span>
+                {% elif f.ai_confidence == "low" %}<span class="badge warn">Low confidence</span>{% endif %}
+              </span>
+            </div>
             {% if name in enums %}
-              <select id="v_{{ name }}" name="value__{{ name }}">
-                <option value="">(none)</option>
-                {% for opt in enums[name] %}<option {% if opt == f.ai_value %}selected{% endif %}>{{ opt }}</option>{% endfor %}
+              <select id="v_{{ name }}" name="value__{{ name }}" class="input" data-original="{{ f.ai_value or '' }}">
+                <option value="">Not on page</option>
+                {% for opt in enums[name] %}<option value="{{ opt }}" {% if opt == f.ai_value %}selected{% endif %}>{{ opt|capitalize }}</option>{% endfor %}
               </select>
             {% else %}
-              <input type="text" id="v_{{ name }}" name="value__{{ name }}" value="{{ f.ai_value or '' }}">
+              <input type="text" id="v_{{ name }}" name="value__{{ name }}" class="input" value="{{ f.ai_value or '' }}"
+                     data-original="{{ f.ai_value or '' }}" placeholder="Not found on page" autocomplete="off">
             {% endif %}
-            {% if f.ai_source_text %}<div class="src">on page: “{{ f.ai_source_text }}”</div>
-            {% elif not f.ai_value %}<div class="src">not found on page</div>{% endif %}
-            {% if name in attention %}
-              <label class="confirm"><input type="checkbox" name="confirm__{{ name }}"> I checked this against the fax</label>
+            {% if f.ai_source_text %}<div class="src">On page: <q>{{ f.ai_source_text }}</q></div>{% endif %}
+            {% if flagged %}
+              <label class="verify"><input type="checkbox" name="confirm__{{ name }}"> I checked this against the fax</label>
             {% endif %}
           </div>
-          <div class="conf {{ f.ai_confidence }}">{% if f.ai_value or f.ai_confidence == "low" %}{{ f.ai_confidence }}{% endif %}</div>
-        </div>
+        {% endfor %}
+      </div>
       {% endfor %}
-      <div class="actions">
-        <input type="text" name="reviewer" value="{{ reviewer }}" placeholder="Your name (required)" style="max-width:220px">
-        <button class="primary">Approve transcription</button>
+
+      <div class="actionbar">
+        <span class="muted small hint" id="approve-hint"></span>
+        <input class="input" id="reviewer" name="reviewer" value="{{ reviewer }}" placeholder="Your name" aria-label="Your name" autocomplete="name">
+        <span class="grow" style="flex:0 1 auto"></span>
+        <button type="button" class="btn btn-danger" data-open-reject>Reject</button>
+        <button class="btn btn-primary" id="approve-btn">{{ icon("check") }} Approve transcription</button>
       </div>
     </form>
-    <form method="post" action="/doc/{{ doc.id }}/reject" class="panel" style="margin-top:12px">
-      <div class="actions" style="margin-top:0">
-        <input type="text" name="reviewer" value="{{ reviewer }}" placeholder="Your name" style="max-width:180px">
-        <input type="text" name="reason" placeholder="Reason (e.g. not for our pharmacy, duplicate)" style="max-width:320px">
-        <button>Reject</button>
-      </div>
-    </form>
+    <p class="shortcuts"><span><kbd>F</kbd> next flagged field</span><span><kbd>Ctrl</kbd>+<kbd>Enter</kbd> approve</span><span><kbd>J</kbd>/<kbd>K</kbd> next / prev fax</span><span><kbd>+</kbd>/<kbd>-</kbd>/<kbd>0</kbd> zoom</span></p>
+
+    <dialog id="reject-dialog" aria-labelledby="reject-title">
+      <form method="post" action="/doc/{{ doc.id }}/reject">
+        <div class="card-head"><h2 id="reject-title">Reject this fax</h2></div>
+        <div class="card-body">
+          <p class="muted small" style="margin:0">Rejected faxes leave the review queue. The reason is recorded in the audit log.</p>
+          <div class="form-row"><label for="reject-reason">Reason</label>
+            <input class="input" id="reject-reason" name="reason" required placeholder="e.g. Not for our pharmacy">
+          </div>
+          <div class="chips"><button type="button" class="chip">Not for our pharmacy</button><button type="button" class="chip">Duplicate</button><button type="button" class="chip">Unreadable, asked for resend</button><button type="button" class="chip">Wrong patient</button></div>
+          <div class="form-row"><label for="reject-reviewer">Your name</label>
+            <input class="input" id="reject-reviewer" name="reviewer" value="{{ reviewer }}" required>
+          </div>
+        </div>
+        <div class="foot"><button type="button" class="btn" data-close>Cancel</button><button class="btn btn-danger-solid">Reject fax</button></div>
+      </form>
+    </dialog>
 
   {% else %}
-    <div class="panel">
-      {% if doc.status == "rejected" %}<p><b>Rejected:</b> {{ doc.status_note }}</p>{% endif %}
-      {% if doc.status == "approved" %}
-        <p><b>Approved transcription</b> ({{ doc.document_type.replace("_", " ") }}).
-        {% if missing %}<br><span class="req">Incomplete:</span> {% for n in missing %}{{ labels[n] }}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}</p>
-      {% endif %}
-      <table>
-        <tr><th>Field</th><th>Approved value</th><th>AI draft</th></tr>
-        {% for name, label in labels.items() %}{% set f = fields[name] %}
-          {% if f.final_value or f.ai_value %}
-          <tr><td>{{ label }}</td><td><b>{{ f.final_value or "" }}</b></td>
-            <td class="muted">{% if f.ai_value != f.final_value %}{{ f.ai_value or "(empty)" }} → edited{% else %}same{% endif %}</td></tr>
-          {% endif %}
-        {% endfor %}
-      </table>
-      {% if doc.status == "approved" and missing %}
-        <form method="post" action="/doc/{{ doc.id }}/draft-missing-info" class="actions">
-          <input type="text" name="reviewer" value="{{ reviewer }}" placeholder="Your name" style="max-width:200px">
-          <button>Draft "missing information" fax to prescriber</button>
+    {% if doc.status == "rejected" %}
+      <div class="banner bad">{{ icon("x-circle") }}<div><b>Rejected</b>{{ doc.status_note }}</div></div>
+    {% elif missing %}
+      <div class="banner warn">{{ icon("alert") }}<div><b>Approved, but incomplete</b>
+        Missing: {% for n in missing %}{{ labels[n] }}{% if not loop.last %}, {% endif %}{% endfor %}. Ask the prescriber before processing.</div></div>
+    {% else %}
+      <div class="banner ok">{{ icon("check-circle") }}<div><b>Approved and complete</b>The transcription was checked by a person and is ready to enter in the pharmacy system.</div></div>
+    {% endif %}
+
+    {% if doc.status == "approved" and missing %}
+    <div class="card">
+      <div class="card-head"><h2>Prescriber follow-up</h2>
+        <form method="post" action="/doc/{{ doc.id }}/draft-missing-info" class="btn-group">
+          <input class="input" name="reviewer" value="{{ reviewer }}" placeholder="Your name" style="width:150px" required>
+          <button class="btn btn-primary btn-sm">{{ icon("mail") }} Draft missing-info fax</button>
         </form>
-      {% endif %}
+      </div>
+      {% if not drafts %}<div class="card-body muted small">Creates a fax for you to review and send from your own system. This prototype can't send it.</div>{% endif %}
       {% for d in drafts %}
-        <p class="muted" style="margin-bottom:4px">Draft #{{ d.id }} by {{ d.created_by }} · {{ d.created_at }} · <b>not sent</b> (sending is disabled in this prototype)</p>
-        <pre class="draft">{{ d.body }}</pre>
+        <div class="card-body" style="border-top:1px solid var(--border)">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+            <span class="small muted">Draft #{{ d.id }} · {{ d.created_by }} · {{ d.created_at[:16] }} · <span class="badge plain info">Not sent</span></span>
+            <button type="button" class="btn btn-sm" data-copy="#draft-{{ d.id }}">Copy text</button>
+          </div>
+          <pre class="draft" id="draft-{{ d.id }}">{{ d.body }}</pre>
+        </div>
       {% endfor %}
     </div>
+    {% endif %}
+
+    {% if fields %}
+    <div class="card">
+      <div class="card-head"><h2>Approved values</h2><span class="muted small">Struck-through text is what the AI drafted</span></div>
+      {% for group_name, names in groups %}
+        {% set shown = names|select("in", fields)|list %}
+        {% set ns = namespace(any=false) %}
+        {% for n in shown %}{% if fields[n].final_value or fields[n].ai_value %}{% set ns.any = true %}{% endif %}{% endfor %}
+        {% if ns.any %}
+        <div class="group"><h3>{{ group_name }}</h3>
+          <div class="kv">
+          {% for n in shown %}{% set f = fields[n] %}{% if f.final_value or f.ai_value %}
+            <div>{{ labels[n] }}</div>
+            <div><b>{{ f.final_value or "Not on page" }}</b>{% if f.ai_value != f.final_value %}<span class="was">{{ f.ai_value or "(empty)" }}</span>{% endif %}</div>
+          {% endif %}{% endfor %}
+          </div>
+        </div>
+        {% endif %}
+      {% endfor %}
+    </div>
+    {% endif %}
   {% endif %}
 
-  <details><summary>History for this document ({{ history|length }})</summary>
-    <table>{% for r in history %}
-      <tr><td class="muted">{{ r.at }}</td><td>{{ r.actor }}</td><td>{{ r.action }}</td><td>{{ r.field or "" }}</td>
-          <td>{{ r.before if r.before is not none else "" }}{% if r.action == "edit" %} → {{ r.after if r.after is not none else "(empty)" }}{% endif %}</td>
-          <td class="muted">{{ r.note or "" }}</td></tr>
-    {% endfor %}</table>
-  </details>
+    <details class="card">
+      <summary class="card-head" style="cursor:pointer;border-bottom:0"><h2>Activity</h2><span class="muted small">{{ history|length }} events</span></summary>
+      <ul class="timeline">
+      {% for r in history|reverse %}
+        <li class="{{ r.action }}">
+          <div><b>{{ r.actor.replace("user:", "").replace("system:", "System · ") }}</b>
+            {{ {"ingest": "received the fax", "extract_draft": "drafted the fields", "edit": "changed", "confirm": "confirmed",
+                "approve": "approved the transcription", "reject": "rejected the fax", "draft_created": "drafted a follow-up fax",
+                "blocked_possible_real_data": "blocked the fax"}.get(r.action, r.action) }}
+            {% if r.field %}<b>{{ labels.get(r.field, r.field) }}</b>{% endif %}
+            {% if r.action == "edit" %}<span class="muted">from “{{ r.before or "empty" }}” to “{{ r.after or "empty" }}”</span>{% endif %}
+            {% if r.note and r.action not in ("ingest",) %}<span class="muted">· {{ r.note }}</span>{% endif %}
+          </div>
+          <div class="when mono">{{ r.at }} UTC</div>
+        </li>
+      {% endfor %}
+      </ul>
+    </details>
   </div>
 </div>
 {% endblock %}

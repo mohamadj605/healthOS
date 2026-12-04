@@ -5,24 +5,41 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from . import config, db, workflow
 from .extract import ExtractionError, get_extractor
-from .schema import DOCUMENT_TYPES, ENUM_FIELDS, FIELDS, REQUIRED_FIELDS
+from .schema import DOCUMENT_TYPE_LABELS, DOCUMENT_TYPES, ENUM_FIELDS, FIELD_GROUPS, FIELDS, REQUIRED_FIELDS
 
-TEMPLATES = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
+HERE = Path(__file__).parent
+TEMPLATES = Jinja2Templates(directory=str(HERE / "templates"))
+TEMPLATES.env.globals.update(type_labels=DOCUMENT_TYPE_LABELS)
 
 
 def create_app(conn=None, extractor=None) -> FastAPI:
     app = FastAPI(title="healthOS fax intake (synthetic-data prototype)")
     app.state.conn = conn or db.connect()
     app.state.extractor = extractor
+    app.mount("/static", StaticFiles(directory=str(HERE / "static")), name="static")
+
+    # One SQLite connection is shared by all requests, and sync routes run in a
+    # thread pool, so database work is done one request at a time. Fine for a
+    # single-pharmacy prototype; use a connection pool (Postgres) for a pilot.
+    db_lock = asyncio.Lock()
+
+    @app.middleware("http")
+    async def serialize_db_access(request: Request, call_next):
+        if request.url.path.startswith("/static/"):
+            return await call_next(request)
+        async with db_lock:
+            return await call_next(request)
 
     def ext():
         if app.state.extractor is None:
@@ -50,9 +67,19 @@ def create_app(conn=None, extractor=None) -> FastAPI:
     @app.get("/", response_class=HTMLResponse)
     def inbox(request: Request):
         c = app.state.conn
-        docs = c.execute("SELECT * FROM documents ORDER BY id").fetchall()
+        docs = c.execute(
+            """SELECT d.*,
+                      (SELECT COUNT(*) FROM fields f WHERE f.document_id = d.id AND f.ai_confidence = 'low') AS flagged
+               FROM documents d ORDER BY d.id"""
+        ).fetchall()
         counts = {r["status"]: r["n"] for r in c.execute("SELECT status, COUNT(*) n FROM documents GROUP BY status")}
-        return page(request, "inbox.html", docs=docs, counts=counts)
+        incomplete = c.execute(
+            "SELECT COUNT(*) FROM documents WHERE status='approved' AND status_note LIKE 'Incomplete%'"
+        ).fetchone()[0]
+        drafts = c.execute("SELECT COUNT(*) FROM drafts").fetchone()[0]
+        edits = c.execute("SELECT COUNT(*) FROM audit_log WHERE action='edit'").fetchone()[0]
+        return page(request, "inbox.html", docs=docs, counts=counts, incomplete=incomplete,
+                    drafts=drafts, edits=edits, total=len(docs), active="inbox")
 
     @app.post("/ingest")
     def ingest():
@@ -99,14 +126,16 @@ def create_app(conn=None, extractor=None) -> FastAPI:
         drafts = c.execute("SELECT * FROM drafts WHERE document_id=? ORDER BY id", (doc_id,)).fetchall()
         history = c.execute("SELECT * FROM audit_log WHERE document_id=? ORDER BY id", (doc_id,)).fetchall()
         ids = [r["id"] for r in c.execute("SELECT id FROM documents WHERE status='needs_review' ORDER BY id")]
-        next_id = next((i for i in ids if i > doc_id), None)
+        next_id = next((i for i in ids if i > doc_id), None) or next((i for i in ids if i != doc_id), None)
+        prev_id = next((i for i in reversed(ids) if i < doc_id), None)
         missing = []
         if doc["status"] == "approved":
             missing = workflow.missing_required({n: r["final_value"] for n, r in fields.items()}, doc_type)
         return page(
             request, "review.html", doc=doc, fields=fields, labels=FIELDS, attention=attention,
             required=set(REQUIRED_FIELDS.get(doc_type, ())), enums=ENUM_FIELDS,
-            doc_types=DOCUMENT_TYPES, drafts=drafts, history=history, next_id=next_id, missing=missing,
+            doc_types=DOCUMENT_TYPES, drafts=drafts, history=history, next_id=next_id, prev_id=prev_id,
+            missing=missing, groups=FIELD_GROUPS, queue_left=len(ids), active="inbox",
         )
 
     @app.get("/doc/{doc_id}/image")
@@ -154,6 +183,6 @@ def create_app(conn=None, extractor=None) -> FastAPI:
     @app.get("/audit", response_class=HTMLResponse)
     def audit_view(request: Request):
         rows = app.state.conn.execute("SELECT * FROM audit_log ORDER BY id DESC LIMIT 500").fetchall()
-        return page(request, "audit.html", rows=rows)
+        return page(request, "audit.html", rows=rows, active="audit")
 
     return app
