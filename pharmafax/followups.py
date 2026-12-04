@@ -57,6 +57,17 @@ def open_missing_info(conn, doc_id: int, draft_id: int, user: str, final: dict, 
     return cur.lastrowid
 
 
+def synthetic_patients(conn) -> list[str]:
+    """Patient names that appear on the generator's synthetic faxes.
+
+    While the prototype is synthetic-only, refill requests can only be logged
+    for these, so nobody types a real patient's name in during a demo.
+    """
+    names = {r["v"] for r in conn.execute(
+        "SELECT COALESCE(final_value, ai_value) v FROM fields WHERE name='patient_name' AND COALESCE(final_value, ai_value) IS NOT NULL")}
+    return sorted(names)
+
+
 def log_refill_request(conn, user: str, patient_name: str, drug_name: str, prescriber_id: int | None = None,
                        prescriber_name: str = "", prescriber_fax: str = "", detail: str = "") -> int:
     """Record a refill request the pharmacy faxed from Kroll or by hand."""
@@ -64,6 +75,9 @@ def log_refill_request(conn, user: str, patient_name: str, drug_name: str, presc
     patient_name, drug_name = (patient_name or "").strip(), (drug_name or "").strip()
     if not patient_name or not drug_name:
         raise FollowupError("Patient name and drug are required.")
+    if patient_name not in synthetic_patients(conn):
+        raise FollowupError("In this synthetic-data prototype, choose a patient from the synthetic faxes. "
+                            "Never type a real patient's name.")
     name, fax = (prescriber_name or "").strip() or None, (prescriber_fax or "").strip() or None
     if prescriber_id:
         p = get_prescriber(conn, prescriber_id)
@@ -159,7 +173,8 @@ def suggest_matches(conn, doc_id: int, final: dict):
     patient = normalize_name(final.get("patient_name"))
     if not patient:
         return []
-    entry = find_prescriber(conn, final.get("prescriber_registration_no"), final.get("prescriber_name"))
+    entry = find_prescriber(conn, final.get("prescriber_registration_no"), final.get("prescriber_name"),
+                            final.get("clinic_name"))
     prescriber = normalize_name(final.get("prescriber_name"))
     out = []
     for r in list_requests(conn, "open"):

@@ -15,13 +15,14 @@
 
 <article class="card report">
   <header class="report-head">
-    <div><h2>{{ r.label }}</h2><div class="muted small">healthOS fax intake · synthetic demo data</div></div>
+    <div><h2>{{ pharmacy_name or "Your pharmacy" }} · {{ r.label }}</h2><div class="muted small">Fax intake report from healthOS · synthetic demo data</div></div>
   </header>
 
   <div class="report-kpis">
     <div><div class="v">{{ r.received }}</div><div class="l">Faxes received</div></div>
     <div><div class="v">{{ r.entered }}</div><div class="l">Entered in Kroll</div></div>
-    <div><div class="v">{{ duration(t.median_total) if t.median_total is not none else "–" }}</div><div class="l">Median time per fax</div></div>
+    <div><div class="v">{{ duration(t.median_total) if t.median_total is not none else "–" }}{% if t.pct_below_baseline is not none %} <span class="delta {% if t.pct_below_baseline < 0 %}bad{% endif %}">{{ "−" if t.pct_below_baseline >= 0 else "+" }}{{ t.pct_below_baseline|abs }}%</span>{% endif %}</div>
+      <div class="l">Median per fax{% if t.baseline %} vs your {{ duration(t.baseline) }}{% endif %}</div></div>
     <div><div class="v">{% if r.saved_hours is not none %}{{ r.saved_hours }} h{% else %}–{% endif %}</div><div class="l">Est. staff time saved</div></div>
   </div>
 
@@ -35,9 +36,9 @@
       <p class="muted">Set <a href="/settings">your baseline</a> (seconds per fax before healthOS) to see an estimate. We don't use industry averages.</p>
     {% endif %}
     <table class="table compact">
-      <tr><td>Median review time</td><td class="num">{{ duration(t.median_review) }}</td></tr>
+      <tr><td>Median review time (pickup to approved)</td><td class="num">{{ duration(t.median_review) }}</td></tr>
       <tr><td>Median Kroll entry time</td><td class="num">{{ duration(t.median_entry) }}</td></tr>
-      <tr><td>Faxes with timing recorded</td><td class="num">{{ t.handled }}</td></tr>
+      <tr><td>Faxes reviewed and entered, with timing</td><td class="num">{{ t.complete }}</td></tr>
     </table>
   </section>
 

@@ -16,7 +16,9 @@ from . import config, directory, followups, timing
 from .clock import now, stamp
 from .db import audit
 from .settings import get_settings
-from .schema import DOCUMENT_TYPES, ENUM_FIELDS, FIELD_NAMES, FIELDS, REQUIRED_FIELDS, real_data_warnings
+from .schema import (
+    DOCUMENT_TYPES, ENUM_FIELDS, FIELD_NAMES, FIELDS, REQUIRED_FIELDS, SHORT_LABELS, real_data_warnings,
+)
 
 
 class WorkflowError(ValueError):
@@ -185,7 +187,7 @@ def approve(
     missing = missing_required(clean, document_type)
     conn.execute(
         "UPDATE documents SET status='approved', document_type=?, status_note=? WHERE id=?",
-        (document_type, ("Incomplete: " + ", ".join(missing)) if missing else None, doc_id),
+        (document_type, ("Incomplete: " + ", ".join(SHORT_LABELS[n] for n in missing)) if missing else None, doc_id),
     )
     audit(conn, actor, "approve", doc_id, note=f"missing: {', '.join(missing)}" if missing else None)
     timing.finish(conn, doc_id, "review", reviewer)
@@ -205,8 +207,12 @@ def reject(conn, doc_id: int, reviewer: str, reason: str) -> None:
     conn.commit()
 
 
-def mark_entered(conn, doc_id: int, user: str) -> None:
-    """A person says they've typed this approved fax into Kroll."""
+def mark_entered(conn, doc_id: int, user: str, on_hold: bool = False) -> None:
+    """A person says they've typed this approved fax into Kroll.
+
+    An incomplete fax can only be recorded as entered *on hold* (waiting for
+    the prescriber), so it is never counted as done by mistake.
+    """
     user = (user or "").strip()
     if not user:
         raise WorkflowError("Enter your name before marking it entered.")
@@ -215,9 +221,22 @@ def mark_entered(conn, doc_id: int, user: str) -> None:
         raise WorkflowError("Only approved faxes can be entered in Kroll.")
     if doc["entered_at"]:
         raise WorkflowError(f"Already marked entered by {doc['entered_by']}.")
-    conn.execute("UPDATE documents SET entered_at=?, entered_by=? WHERE id=?", (stamp(), user, doc_id))
+    final = {n: r["final_value"] for n, r in get_fields(conn, doc_id).items()}
+    missing = missing_required(final, doc["document_type"])
+    if missing and not on_hold:
+        raise WorkflowError(
+            "This fax is incomplete (" + ", ".join(SHORT_LABELS[n] for n in missing) + "). "
+            "Record it as entered on hold, waiting for the prescriber."
+        )
+    if on_hold and not missing:
+        raise WorkflowError("Nothing is missing on this fax, so it doesn't need to be on hold.")
+    conn.execute(
+        "UPDATE documents SET entered_at=?, entered_by=?, entered_on_hold=? WHERE id=?",
+        (stamp(), user, 1 if on_hold else 0, doc_id),
+    )
     timing.finish(conn, doc_id, "entry", user)
-    audit(conn, f"user:{user}", "entered_kroll", doc_id)
+    audit(conn, f"user:{user}", "entered_kroll_on_hold" if on_hold else "entered_kroll", doc_id,
+          note=("waiting for: " + ", ".join(SHORT_LABELS[n] for n in missing)) if on_hold else None)
     conn.commit()
 
 
@@ -242,7 +261,8 @@ def draft_missing_info_fax(conn, doc_id: int, reviewer: str) -> int:
     if any(r["status"] in followups.OPEN for r in followups.for_document(conn, doc_id) if r["kind"] == "missing_info"):
         raise WorkflowError("A follow-up for this fax is already open. See Follow-ups.")
 
-    entry = directory.find(conn, final.get("prescriber_registration_no"), final.get("prescriber_name"))
+    entry = directory.find(conn, final.get("prescriber_registration_no"), final.get("prescriber_name"),
+                           final.get("clinic_name"))
     fax, fax_note = final.get("prescriber_fax"), "from the fax"
     if not fax and entry is not None and entry["fax"]:
         fax = entry["fax"]
@@ -255,7 +275,7 @@ def draft_missing_info_fax(conn, doc_id: int, reviewer: str) -> int:
         f"Tel {s['pharmacy_phone']}" if s["pharmacy_phone"] else "",
         f"Fax {s['pharmacy_fax']}" if s["pharmacy_fax"] else "",
     ) if x)
-    items = "\n".join(f"  [ ] {FIELDS[n]}" for n in missing)
+    items = "\n".join(f"  [ ] {SHORT_LABELS[n]}" for n in missing)
     body = (
         f"FROM: {letterhead}\n"
         f"TO: {final.get('prescriber_name') or 'Prescriber'}"
@@ -277,7 +297,7 @@ def draft_missing_info_fax(conn, doc_id: int, reviewer: str) -> int:
     draft_id = cur.lastrowid
     audit(conn, f"user:{reviewer}", "draft_created", doc_id, note=f"draft {draft_id}; fax number {fax_note}" if fax else f"draft {draft_id}; no fax number")
     followups.open_missing_info(
-        conn, doc_id, draft_id, reviewer, final, [FIELDS[n] for n in missing], fax,
+        conn, doc_id, draft_id, reviewer, final, [SHORT_LABELS[n] for n in missing], fax,
         entry["id"] if entry is not None else None,
     )
     conn.commit()

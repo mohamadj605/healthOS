@@ -19,12 +19,13 @@ from .clock import age_text, duration_text, now, parse
 from .extract import ExtractionError, get_extractor
 from .schema import (
     DOCUMENT_TYPE_LABELS, DOCUMENT_TYPES, ENUM_FIELDS, FIELD_GROUPS, FIELDS, KROLL_ENTRY_ORDER, REQUIRED_FIELDS,
+    SHORT_LABELS,
 )
 
 HERE = Path(__file__).parent
 TEMPLATES = Jinja2Templates(directory=str(HERE / "templates"))
 TEMPLATES.env.globals.update(
-    type_labels=DOCUMENT_TYPE_LABELS, age=age_text, duration=duration_text,
+    type_labels=DOCUMENT_TYPE_LABELS, short_labels=SHORT_LABELS, age=age_text, duration=duration_text,
     kind_labels=followups.KIND_LABELS, request_status_labels=followups.STATUS_LABELS,
     overdue_days=followups.OVERDUE_DAYS, reject_reasons=report.REJECT_REASONS, local_time=lambda v: parse(v).astimezone().strftime("%Y-%m-%d %H:%M") if v else "",
 )
@@ -100,15 +101,20 @@ def create_app(conn=None, extractor=None) -> FastAPI:
         waiting = [d for d in docs if d["status"] in ("new", "needs_review")]
         over_2h = sum(1 for d in waiting if (ref - parse(d["received_at"])).total_seconds() > WAIT_WARN_SECONDS)
         to_enter = [d for d in docs if d["status"] == "approved" and not d["entered_at"]]
-        incomplete = c.execute(
-            "SELECT COUNT(*) FROM documents WHERE status='approved' AND status_note LIKE 'Incomplete%'"
-        ).fetchone()[0]
+        incomplete = sum(1 for d in to_enter if (d["status_note"] or "").startswith("Incomplete"))
         start, end = timing.local_day_bounds()
         today = timing.summary(c, start, end, settings.get_int(c, "baseline_seconds"))
+        summaries: dict[int, dict] = {}
+        for r in c.execute(
+            "SELECT document_id, name, COALESCE(final_value, ai_value) v FROM fields "
+            "WHERE name IN ('patient_name', 'drug_name', 'prescriber_name') AND COALESCE(final_value, ai_value) IS NOT NULL"
+        ):
+            key = {"patient_name": "patient", "drug_name": "drug", "prescriber_name": "prescriber"}[r["name"]]
+            summaries.setdefault(r["document_id"], {})[key] = r["v"]
         first_review = next((d["id"] for d in docs if d["status"] == "needs_review"), None)
         return page(request, "inbox.html", docs=docs, counts=counts, incomplete=incomplete, total=len(docs),
                     over_2h=over_2h, wait_warn=WAIT_WARN_SECONDS, to_enter=to_enter, today=today,
-                    first_review=first_review, ref=ref, parse=parse, active="inbox")
+                    first_review=first_review, summaries=summaries, ref=ref, parse=parse, active="inbox")
 
     @app.post("/ingest")
     def ingest():
@@ -151,7 +157,7 @@ def create_app(conn=None, extractor=None) -> FastAPI:
         fields = workflow.get_fields(c, doc_id)
         final = {n: r["final_value"] for n, r in fields.items()}
         return {"doc": doc, "fields": fields, "final": final,
-                "kroll": [(n, FIELDS[n], final.get(n)) for n in KROLL_ENTRY_ORDER if n in fields
+                "kroll": [(n, SHORT_LABELS[n], final.get(n)) for n in KROLL_ENTRY_ORDER if n in fields
                           and (n != "refill_decision" or doc["document_type"] == "refill_authorization_response")],
                 "settings": settings.get_settings(c)}
 
@@ -183,6 +189,12 @@ def create_app(conn=None, extractor=None) -> FastAPI:
             dir_info = directory.compare(c, final)
             if doc_type == "refill_authorization_response":
                 matches = followups.suggest_matches(c, doc_id, final)
+        draft_sources = {}
+        for h in history:
+            if h["action"] == "draft_created" and h["note"] and ";" in h["note"]:
+                head, rest = h["note"].split(";", 1)
+                if head.startswith("draft ") and head[6:].isdigit():
+                    draft_sources[int(head[6:])] = rest.strip()
         timings = c.execute(
             "SELECT phase, SUM(seconds) s FROM work_timings WHERE document_id=? AND ended_at IS NOT NULL GROUP BY phase",
             (doc_id,)).fetchall()
@@ -192,7 +204,7 @@ def create_app(conn=None, extractor=None) -> FastAPI:
             doc_types=DOCUMENT_TYPES, drafts=drafts, history=history, next_id=next_id, prev_id=prev_id,
             missing=missing, groups=FIELD_GROUPS, queue_left=len(ids), active="inbox",
             dir_info=dir_info, dir_labels=directory.LABELS, requests=followups.for_document(c, doc_id),
-            matches=matches, timings={r["phase"]: r["s"] for r in timings},
+            matches=matches, draft_sources=draft_sources, timings={r["phase"]: r["s"] for r in timings},
         )
 
     @app.get("/doc/{doc_id}/entry-sheet", response_class=HTMLResponse)
@@ -206,16 +218,17 @@ def create_app(conn=None, extractor=None) -> FastAPI:
         return TEMPLATES.TemplateResponse(request, "entry_sheet.html", {**ctx, "approver": approver, "now": now()})
 
     @app.post("/doc/{doc_id}/mark-entered")
-    def mark_entered(doc_id: int, user: str = Form("")):
+    def mark_entered(doc_id: int, user: str = Form(""), on_hold: str = Form("")):
         try:
-            workflow.mark_entered(app.state.conn, doc_id, user)
+            workflow.mark_entered(app.state.conn, doc_id, user, on_hold=on_hold == "1")
         except workflow.WorkflowError as e:
             return back(f"/doc/{doc_id}", err=str(e))
         c = app.state.conn
         nxt = c.execute(
             "SELECT id FROM documents WHERE status='approved' AND entered_at IS NULL ORDER BY received_at, id LIMIT 1"
         ).fetchone()
-        return with_name(back(f"/doc/{nxt['id']}" if nxt else "/", msg="Marked as entered in Kroll."), user)
+        msg = "Recorded as entered on hold, waiting for the prescriber." if on_hold == "1" else "Marked as entered in Kroll."
+        return with_name(back(f"/doc/{nxt['id']}" if nxt else "/", msg=msg), user)
 
     @app.get("/doc/{doc_id}/image")
     def image(doc_id: int):
@@ -292,7 +305,7 @@ def create_app(conn=None, extractor=None) -> FastAPI:
         c = app.state.conn
         show = show if show in ("open", "all") else "open"
         rows = followups.list_requests(c, show)
-        return page(request, "requests.html", rows=rows, show=show, prescribers=directory.search(c),
+        return page(request, "requests.html", rows=rows, show=show, prescribers=directory.search(c), patients=followups.synthetic_patients(c),
                     is_overdue=followups.is_overdue, waiting_since=followups.waiting_since, active="requests")
 
     @app.post("/requests/log-refill")
@@ -361,6 +374,7 @@ def create_app(conn=None, extractor=None) -> FastAPI:
         if month not in months:
             months.insert(0, month)
         return page(request, "report.html", r=data, months=months,
+                    pharmacy_name=settings.get_settings(app.state.conn)["pharmacy_name"],
                     active="report")
 
     @app.get("/audit", response_class=HTMLResponse)

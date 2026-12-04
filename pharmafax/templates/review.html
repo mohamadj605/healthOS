@@ -137,7 +137,7 @@
       <div class="banner bad">{{ icon("x-circle") }}<div><b>Rejected</b>{{ doc.status_note }}</div></div>
     {% elif missing %}
       <div class="banner warn">{{ icon("alert") }}<div><b>Approved, but incomplete</b>
-        Missing: {% for n in missing %}{{ labels[n] }}{% if not loop.last %}, {% endif %}{% endfor %}. Ask the prescriber before processing.</div></div>
+        Missing: {% for n in missing %}{{ short_labels[n] }}{% if not loop.last %}, {% endif %}{% endfor %}. Ask the prescriber before processing.</div></div>
     {% else %}
       <div class="banner ok">{{ icon("check-circle") }}<div><b>Approved and complete</b>The transcription was checked by a person and is ready to enter in the pharmacy system.</div></div>
     {% endif %}
@@ -146,22 +146,35 @@
     {# ---- B1: Kroll entry panel ---- #}
     <section class="card kroll" id="kroll-panel" aria-label="Enter in Kroll">
       <div class="card-head">
-        <div><h2>Enter in Kroll</h2><div class="muted small">Checked values in entry order. Press <kbd>1</kbd>–<kbd>9</kbd> to copy a row.</div></div>
+        <div><h2>Enter in Kroll</h2><div class="muted small">Checked values in entry order. <kbd>1</kbd>–<kbd>9</kbd> copy a row · <kbd>Space</kbd> copies the next one.</div></div>
         <a class="btn btn-sm" href="/doc/{{ doc.id }}/entry-sheet" target="_blank" rel="noopener">{{ icon("printer") }} Print sheet</a>
       </div>
       <ol class="kroll-rows">
+      {% set k = namespace(n=0) %}
       {% for name, label, value in kroll %}
-        <li class="kroll-row {% if not value %}is-empty{% endif %}">
-          <span class="k-idx">{{ loop.index if loop.index < 10 else "" }}</span>
-          <span class="k-label">{{ label.replace(" (as written)", "").replace(" (YYYY-MM-DD)", "").replace(" (approved / denied)", "") }}</span>
-          <span class="k-value mono" id="k-{{ name }}">{{ value or "Not on page" }}</span>
-          {% if value %}<button type="button" class="btn btn-ghost btn-icon k-copy" data-copy-value="#k-{{ name }}" {% if loop.index < 10 %}data-key="{{ loop.index }}"{% endif %} title="Copy{% if loop.index < 10 %} ({{ loop.index }}){% endif %}" aria-label="Copy {{ label }}">{{ icon("copy") }}</button>{% else %}<span></span>{% endif %}
+        {% if value %}{% set k.n = k.n + 1 %}{% endif %}
+        {% set key = k.n if value and k.n < 10 else none %}
+        <li class="kroll-row {% if not value %}is-empty{% endif %}{% if name in missing %} is-missing{% endif %}">
+          <span class="k-idx">{{ key or "" }}</span>
+          <span class="k-label">{{ label }}</span>
+          <span class="k-value mono" id="k-{{ name }}">{% if value %}{{ value }}{% elif name in missing %}Missing: ask prescriber{% else %}Not on page{% endif %}</span>
+          {% if value %}<button type="button" class="btn btn-ghost btn-icon k-copy" data-copy-value="#k-{{ name }}" {% if key %}data-key="{{ key }}"{% endif %} title="Copy{% if key %} ({{ key }}){% endif %}" aria-label="Copy {{ label }}">{{ icon("copy") }}</button>{% else %}<span></span>{% endif %}
         </li>
       {% endfor %}
       </ol>
       <div class="kroll-foot">
       {% if doc.entered_at %}
-        <span class="entered">{{ icon("check-circle") }}<span>Entered in Kroll by <b>{{ doc.entered_by }}</b> · {{ local_time(doc.entered_at) }}</span></span>
+        <span class="entered {% if doc.entered_on_hold %}hold{% endif %}">{{ icon("clock" if doc.entered_on_hold else "check-circle") }}<span>
+          {% if doc.entered_on_hold %}Entered on hold, waiting for prescriber{% else %}Entered in Kroll{% endif %} by <b>{{ doc.entered_by }}</b> · {{ local_time(doc.entered_at) }}</span></span>
+      {% elif missing %}
+        <div class="hold-note">{{ icon("alert") }}<span><b>Incomplete:</b> {% for n in missing %}{{ short_labels[n] }}{% if not loop.last %}, {% endif %}{% endfor %}.
+          You can enter it in Kroll on hold. It won't count as done until the prescriber replies.</span></div>
+        <form method="post" action="/doc/{{ doc.id }}/mark-entered" class="btn-group" style="width:100%">
+          <input type="hidden" name="on_hold" value="1">
+          <input class="input" name="user" value="{{ reviewer }}" placeholder="Your name" aria-label="Your name" required style="max-width:180px">
+          <span class="grow"></span>
+          <button class="btn">{{ icon("clock") }} Entered on hold, waiting for prescriber</button>
+        </form>
       {% else %}
         <form method="post" action="/doc/{{ doc.id }}/mark-entered" class="btn-group" style="width:100%">
           <input class="input" name="user" value="{{ reviewer }}" placeholder="Your name" aria-label="Your name" required style="max-width:180px">
@@ -205,6 +218,9 @@
               {% if req %}· <a href="/requests">Follow-up #{{ req.id }}</a> <span class="badge rq-{{ req.status }}">{{ request_status_labels[req.status] }}</span>{% endif %}</span>
             <button type="button" class="btn btn-sm" data-copy="#draft-{{ d.id }}">Copy text</button>
           </div>
+          {% set src = draft_sources.get(d.id, "") %}
+          {% if "from directory" in src %}<div class="src-line">{{ icon("book") }}<span>Fax number {{ src.split("fax number ", 1)[1] }}. Check it before sending.</span></div>
+          {% elif "no fax number" in src %}<div class="src-line warn">{{ icon("alert") }}<span>No fax number on the page or in the directory. Add it before sending.</span></div>{% endif %}
           <pre class="draft" id="draft-{{ d.id }}">{{ d.body }}</pre>
           {% if req and req.status == "drafted" %}
           <form method="post" action="/requests/{{ req.id }}/mark-faxed" class="btn-group" style="margin-top:10px">
@@ -281,7 +297,7 @@
           <div><b>{{ r.actor.replace("user:", "").replace("system:", "System · ") }}</b>
             {{ {"ingest": "received the fax", "extract_draft": "drafted the fields", "edit": "changed", "confirm": "confirmed",
                 "approve": "approved the transcription", "reject": "rejected the fax", "draft_created": "drafted a follow-up fax",
-                "blocked_possible_real_data": "blocked the fax", "entered_kroll": "entered it in Kroll",
+                "blocked_possible_real_data": "blocked the fax", "entered_kroll": "entered it in Kroll", "entered_kroll_on_hold": "entered it in Kroll on hold",
                 "directory_add": "added the prescriber to the directory", "request_opened": "opened",
                 "request_faxed": "faxed", "request_answered": "marked answered", "request_closed_no_reply": "closed without reply"}.get(r.action, r.action) }}
             {% if r.field %}<b>{{ labels.get(r.field, r.field) }}</b>{% endif %}

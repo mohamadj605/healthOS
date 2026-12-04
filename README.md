@@ -81,7 +81,9 @@ touches real faxes:
 - [ ] Hosting, database and file storage in a Canadian cloud region, encrypted, with MFA and access logs
 - [ ] Cloud fax provider that stores data in Canada
 - [ ] Real authentication with named accounts (replacing the free-text reviewer name)
-- [ ] Retention and deletion policy implemented
+- [ ] Retention and deletion policy implemented, covering printed Kroll entry sheets (they hold patient data on paper: shred after entry)
+- [ ] Copy-to-clipboard reviewed with the pharmacy: values copied for Kroll stay on the pharmacy's own computer
+- [ ] Free-text boxes (reject reasons, directory names, notes) checked for patient data in the privacy impact assessment
 - [ ] Review of templates by a Canadian health privacy lawyer
 
 ## Scope

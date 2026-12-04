@@ -34,6 +34,10 @@ FIELDS: dict[str, str] = {
 
 FIELD_NAMES = tuple(FIELDS)
 
+# Labels without the format hints, for notes, lists and the Kroll panel.
+SHORT_LABELS = {n: re.sub(r" \((as written|YYYY-MM-DD|approved / denied|yes / no)\)", "", label) for n, label in FIELDS.items()}
+SHORT_LABELS["signature_present"] = "Prescriber signature"
+
 # How fields are grouped on the review screen.
 FIELD_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("Patient", ("patient_name", "patient_dob", "patient_health_card", "patient_phone")),

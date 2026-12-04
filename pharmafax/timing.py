@@ -19,16 +19,26 @@ def _idle_cap(conn) -> int:
 
 
 def start(conn, doc_id: int, phase: str, user: str | None = None) -> None:
-    """Start timing, unless a recent open timer exists (a page refresh)."""
+    """Start timing, unless a recent open timer exists (a page refresh).
+
+    Opening a fax pauses this person's open timers on other faxes, so time
+    spent skipping back and forth with J/K is never counted twice.
+    """
+    cap = _idle_cap(conn)
+    for other in conn.execute(
+        "SELECT * FROM work_timings WHERE ended_at IS NULL AND document_id != ? AND COALESCE(user, '') = ?",
+        (doc_id, user or ""),
+    ).fetchall():
+        elapsed = int(min((now() - parse(other["started_at"])).total_seconds(), cap))
+        conn.execute("UPDATE work_timings SET ended_at=?, seconds=? WHERE id=?", (stamp(), max(0, elapsed), other["id"]))
     row = conn.execute(
         "SELECT * FROM work_timings WHERE document_id=? AND phase=? ORDER BY id DESC LIMIT 1", (doc_id, phase)
     ).fetchone()
-    if row and row["ended_at"] is None and (now() - parse(row["started_at"])).total_seconds() < _idle_cap(conn):
-        return
-    conn.execute(
-        "INSERT INTO work_timings (document_id, phase, user, started_at) VALUES (?, ?, ?, ?)",
-        (doc_id, phase, user or None, stamp()),
-    )
+    if not (row and row["ended_at"] is None and (now() - parse(row["started_at"])).total_seconds() < cap):
+        conn.execute(
+            "INSERT INTO work_timings (document_id, phase, user, started_at) VALUES (?, ?, ?, ?)",
+            (doc_id, phase, user or None, stamp()),
+        )
     conn.commit()
 
 
@@ -55,28 +65,30 @@ def local_day_bounds(day: datetime | None = None) -> tuple[str, str]:
 
 
 def summary(conn, start_ts: str, end_ts: str, baseline: int | None) -> dict:
-    """Handling-time figures for documents whose work finished in [start, end)."""
+    """Handling-time figures for the period [start, end).
+
+    "Per fax" figures only use faxes that were both reviewed and entered in
+    Kroll in the period, so they compare like with like against the owner's
+    baseline (pickup to entered in Kroll). Time is summed over all of a fax's
+    timing rows, including ones paused by opening another fax.
+    """
+    entered = [r["id"] for r in conn.execute(
+        "SELECT id FROM documents WHERE entered_at >= ? AND entered_at < ?", (start_ts, end_ts))]
     per_doc: dict[int, dict[str, int]] = {}
     for r in conn.execute(
-        "SELECT document_id, phase, SUM(seconds) s FROM work_timings WHERE ended_at >= ? AND ended_at < ? "
-        "GROUP BY document_id, phase",
-        (start_ts, end_ts),
+        "SELECT document_id, phase, SUM(seconds) s FROM work_timings WHERE ended_at IS NOT NULL GROUP BY document_id, phase"
     ):
         per_doc.setdefault(r["document_id"], {})[r["phase"]] = r["s"] or 0
-    entered = {
-        r["id"] for r in conn.execute("SELECT id FROM documents WHERE entered_at >= ? AND entered_at < ?", (start_ts, end_ts))
-    }
-    totals = [sum(p.values()) for p in per_doc.values()]
-    review = [p["review"] for p in per_doc.values() if "review" in p]
-    entry = [p["entry"] for p in per_doc.values() if "entry" in p]
-    complete = [sum(per_doc[d].values()) for d in entered if d in per_doc]
-    saved = sum(baseline - t for t in complete) if baseline else None
+    complete = [per_doc[d] for d in entered if "review" in per_doc.get(d, {}) and "entry" in per_doc.get(d, {})]
+    totals = [p["review"] + p["entry"] for p in complete]
+    med = median(totals) if totals else None
+    saved = sum(baseline - t for t in totals) if baseline and totals else None
     return {
-        "handled": len(per_doc),
-        "median_total": median(totals) if totals else None,
-        "median_review": median(review) if review else None,
-        "median_entry": median(entry) if entry else None,
-        "complete": len(complete),
+        "complete": len(totals),
+        "median_total": med,
+        "median_review": median([p["review"] for p in complete]) if complete else None,
+        "median_entry": median([p["entry"] for p in complete]) if complete else None,
         "baseline": baseline,
         "saved_seconds": saved,
+        "pct_below_baseline": round(100 * (baseline - med) / baseline) if baseline and med is not None else None,
     }

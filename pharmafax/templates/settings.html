@@ -11,8 +11,8 @@
       {% if key == "baseline_seconds" %}<h3 style="margin-top:8px">Measuring time saved</h3>{% endif %}
       <div class="form-row">
         <label for="s_{{ key }}">{{ label }}</label>
-        <input class="input" id="s_{{ key }}" name="{{ key }}" value="{{ values[key] }}"
-               {% if key.endswith("_seconds") %}inputmode="numeric" style="max-width:160px"{% endif %}
+        <input class="input" id="s_{{ key }}" name="{{ key }}" value="{% if key == 'baseline_seconds' and values[key] %}{{ (values[key]|int) // 60 }}:{{ '%02d'|format((values[key]|int) % 60) }}{% else %}{{ values[key] }}{% endif %}"
+               {% if key.endswith("_seconds") %}style="max-width:160px"{% endif %}{% if key == "baseline_seconds" %} placeholder="4:00"{% endif %}
                {% if key in ("pharmacy_phone", "pharmacy_fax") %}placeholder="416-555-0100"{% endif %}>
         {% if help %}<div class="muted small help">{{ help }}</div>{% endif %}
       </div>

@@ -133,7 +133,7 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
 # Columns added after the first release. CREATE TABLE IF NOT EXISTS doesn't
 # add columns to an existing database, so add them here.
 _ADDED_COLUMNS = {
-    "documents": {"entered_at": "TEXT", "entered_by": "TEXT"},
+    "documents": {"entered_at": "TEXT", "entered_by": "TEXT", "entered_on_hold": "INTEGER NOT NULL DEFAULT 0"},
 }
 
 

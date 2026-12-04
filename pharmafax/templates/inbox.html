@@ -31,15 +31,16 @@
   <a class="card kpi" href="{% if to_enter %}/doc/{{ to_enter[0].id }}{% else %}#status=to_enter{% endif %}" style="color:inherit;text-decoration:none">
     <div class="label"><span class="ico green">{{ icon("check-circle") }}</span> To enter in Kroll</div>
     <div class="value">{{ to_enter|length }}</div>
-    <div class="hint">Approved, not entered yet{% if incomplete %} · {{ incomplete }} incomplete{% endif %}</div>
+    <div class="hint">Approved, not entered yet{% if incomplete %} · {{ incomplete }} will go on hold{% endif %}</div>
   </a>
   <div class="card kpi">
     <div class="label"><span class="ico blue">{{ icon("clock") }}</span> Time per fax today</div>
-    <div class="value">{{ duration(t.median_total) if t.median_total is not none else "–" }}</div>
+    <div class="value">{{ duration(t.median_total) if t.median_total is not none else "–" }}
+      {% if t.pct_below_baseline is not none %}<span class="delta {% if t.pct_below_baseline < 0 %}bad{% endif %}">{{ "−" if t.pct_below_baseline >= 0 else "+" }}{{ t.pct_below_baseline|abs }}%</span>{% endif %}</div>
     <div class="hint">
-      {% if t.saved_seconds is not none and t.complete %}Est. {{ duration(t.saved_seconds) }} saved on {{ t.complete }} fax{{ "es" if t.complete != 1 }} vs <a href="/settings">your baseline</a> of {{ duration(t.baseline) }}
-      {% elif t.baseline %}Your baseline: {{ duration(t.baseline) }} per fax
-      {% else %}Median of {{ t.handled }} handled · <a href="/settings">set your baseline</a> to see time saved{% endif %}
+      {% if not t.complete %}Shows once a fax is reviewed and entered in Kroll today
+      {% elif t.baseline %}Median of {{ t.complete }} vs <a href="/settings">your baseline</a> {{ duration(t.baseline) }} · est. {{ duration(t.saved_seconds) }} saved
+      {% else %}Median of {{ t.complete }} fax{{ "es" if t.complete != 1 }} · <a href="/settings">set your baseline</a> to compare{% endif %}
     </div>
   </div>
   <a class="card kpi" href="/requests" style="color:inherit;text-decoration:none">
@@ -53,7 +54,8 @@
 <div class="card">
   <div class="toolbar">
     <div class="tabs" role="tablist">
-      <button class="tab active" data-filter="all">All <span class="n">{{ total }}</span></button>
+      <button class="tab active" data-filter="action">Needs action <span class="n">{{ review_n + new_n + to_enter|length }}</span></button>
+      <button class="tab" data-filter="all">All <span class="n">{{ total }}</span></button>
       <button class="tab" data-filter="needs_review">Needs review <span class="n">{{ review_n }}</span></button>
       <button class="tab" data-filter="new">New <span class="n">{{ new_n }}</span></button>
       <button class="tab" data-filter="to_enter">To enter in Kroll <span class="n">{{ to_enter|length }}</span></button>
@@ -61,7 +63,7 @@
       <button class="tab" data-filter="closed">Rejected / blocked <span class="n">{{ closed_n }}</span></button>
     </div>
     <label class="search">{{ icon("search") }}<span class="sr-only">Search</span>
-      <input id="doc-search" class="input" type="search" placeholder="Search file, type or note   ( / )">
+      <input id="doc-search" class="input" type="search" placeholder="Search patient, drug, prescriber   ( / )">
     </label>
   </div>
 
@@ -81,14 +83,17 @@
       {% set is_waiting = d.status in ("new", "needs_review") %}
       {% set to_enter_row = d.status == "approved" and not d.entered_at %}
       <tr class="clickable" data-href="/doc/{{ d.id }}" data-status="{{ d.status }}" {% if to_enter_row %}data-stage="to_enter"{% endif %}
-          data-search="{{ (d.filename ~ ' ' ~ tlabel ~ ' ' ~ (d.status_note or '') ~ ' ' ~ d.status)|lower }}">
+          data-search="{{ (d.filename ~ ' ' ~ tlabel ~ ' ' ~ (d.status_note or '') ~ ' ' ~ d.status ~ ' ' ~ (summaries.get(d.id, {}).values()|join(' ')))|lower }}">
         <td><div class="doc-cell">
           <div class="thumb" style="background-image:url('/doc/{{ d.id }}/image')"></div>
-          <div><a class="name" href="/doc/{{ d.id }}">{{ d.filename }}</a><div class="muted small">#{{ d.id }}</div></div>
+          {% set sm = summaries.get(d.id, {}) %}
+          <div><a class="name" href="/doc/{{ d.id }}">{{ sm.patient or d.filename }}</a>
+            <div class="inbox-sub">{% if sm.drug %}{{ sm.drug }}{% endif %}{% if sm.prescriber %} · {{ sm.prescriber }}{% endif %}{% if not sm %}<span class="muted">Not read yet</span>{% endif %}</div>
+            <div class="muted small">#{{ d.id }} · {{ d.filename }}</div></div>
         </div></td>
         <td>{% if tlabel %}<span class="badge type">{{ tlabel }}</span>{% else %}<span class="muted">Not read yet</span>{% endif %}</td>
         <td><span class="badge {{ d.status }}">{{ d.status.replace("_", " ")|capitalize }}</span>
-            {% if d.status == "approved" %}{% if d.entered_at %}<span class="badge plain type" title="Entered by {{ d.entered_by }}">In Kroll</span>{% else %}<span class="badge plain info">To enter</span>{% endif %}{% endif %}</td>
+            {% if d.status == "approved" %}{% if d.entered_at and d.entered_on_hold %}<span class="badge plain warn" title="Entered on hold by {{ d.entered_by }}">On hold</span>{% elif d.entered_at %}<span class="badge plain type" title="Entered by {{ d.entered_by }}">In Kroll</span>{% else %}<span class="badge plain info">To enter</span>{% endif %}{% endif %}</td>
         <td>{% if d.status == "new" %}<span class="muted">&mdash;</span>
             {% else %}<span class="flag-count {% if not d.flagged %}zero{% endif %}">{% if d.flagged %}{{ icon("flag", 14) }}{% endif %}{{ d.flagged }} flagged</span>{% endif %}</td>
         <td class="muted small num">{{ local_time(d.received_at) }}</td>

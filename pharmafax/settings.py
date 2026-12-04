@@ -10,7 +10,7 @@ SETTINGS = {
     "pharmacy_phone": ("Pharmacy phone", ""),
     "pharmacy_fax": ("Pharmacy fax", "Clinics fax replies to this number."),
     "baseline_seconds": (
-        "Your baseline: seconds per fax today",
+        "Your baseline: time per fax today (minutes:seconds, e.g. 4:00)",
         "How long a fax takes your staff now, from pickup to entered in Kroll. Measure it during the "
         "observation visit. Time saved is always shown against this number, never an industry average.",
     ),
@@ -45,6 +45,10 @@ def save_settings(conn, user: str, values: dict[str, str]) -> list[str]:
     clean = {}
     for key in SETTINGS:
         v = (values.get(key) or "").strip()
+        if key == "baseline_seconds" and ":" in v:
+            m, _, sec = v.partition(":")
+            if m.strip().isdigit() and sec.strip().isdigit() and int(sec) < 60:
+                v = str(int(m) * 60 + int(sec))
         if key in _INT_RANGES and v:
             lo, hi = _INT_RANGES[key]
             if not v.isdigit() or not lo <= int(v) <= hi:

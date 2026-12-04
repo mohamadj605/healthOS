@@ -42,6 +42,19 @@ def _backdate_open_timer(conn, doc_id, phase, seconds):
     conn.commit()
 
 
+def _approve_complete(env, ids):
+    """Approve faxes until one has nothing missing; return its id."""
+    for i in ids:
+        doc_type, values = _approve(env, i)
+        if not workflow.missing_required(values, doc_type):
+            return i
+    pytest.skip("no complete fax in the synthetic sample")
+
+
+def _patient(env, ids):
+    return workflow.get_fields(env["conn"], ids[0])["patient_name"]["ai_value"]
+
+
 def _first_of_type(env, ids, doc_type):
     for i in ids:
         if workflow.get_document(env["conn"], i)["document_type"] == doc_type:
@@ -80,17 +93,34 @@ def test_refresh_does_not_restart_the_clock(env):
 def test_time_saved_uses_the_owners_baseline(env):
     ids = _ready(env)
     conn = env["conn"]
-    settings.save_settings(conn, "Owner", {"baseline_seconds": "300", "idle_cap_seconds": "600"})
-    timing.start(conn, ids[0], "review")
-    _backdate_open_timer(conn, ids[0], "review", 60)
-    _approve(env, ids[0])
-    timing.start(conn, ids[0], "entry")
-    _backdate_open_timer(conn, ids[0], "entry", 40)
-    workflow.mark_entered(conn, ids[0], "Sam")
+    settings.save_settings(conn, "Owner", {"baseline_seconds": "5:00", "idle_cap_seconds": "600"})
+    assert settings.get_int(conn, "baseline_seconds") == 300  # minutes:seconds accepted
+    for i in ids:
+        timing.start(conn, i, "review")
+        _backdate_open_timer(conn, i, "review", 60)
+    doc_id = _approve_complete(env, ids)
+    timing.start(conn, doc_id, "entry")
+    _backdate_open_timer(conn, doc_id, "entry", 40)
+    workflow.mark_entered(conn, doc_id, "Sam")
     start, end = timing.local_day_bounds()
     s = timing.summary(conn, start, end, settings.get_int(conn, "baseline_seconds"))
+    # Only the fax that was reviewed *and* entered counts, not the reviewed-only ones.
     assert s["complete"] == 1 and s["baseline"] == 300
     assert 198 <= s["saved_seconds"] <= 200  # 300 - (60 + 40), give or take a second
+    assert s["pct_below_baseline"] == 67
+
+
+def test_skipping_between_faxes_is_not_double_counted(env):
+    ids = _ready(env)
+    conn = env["conn"]
+    timing.start(conn, ids[0], "review", "Sam")
+    _backdate_open_timer(conn, ids[0], "review", 100)
+    timing.start(conn, ids[1], "review", "Sam")  # J to the next fax pauses the first
+    _backdate_open_timer(conn, ids[1], "review", 50)
+    timing.start(conn, ids[0], "review", "Sam")  # back again: a new segment
+    _approve(env, ids[0])
+    total = conn.execute("SELECT SUM(seconds) FROM work_timings WHERE document_id=?", (ids[0],)).fetchone()[0]
+    assert 100 <= total <= 103
 
 
 def test_settings_validate_and_audit(env):
@@ -110,25 +140,46 @@ def test_mark_entered_only_after_approval_and_once(env):
     conn = env["conn"]
     with pytest.raises(workflow.WorkflowError, match="approved"):
         workflow.mark_entered(conn, ids[0], "Sam")
-    _approve(env, ids[0])
-    workflow.mark_entered(conn, ids[0], "Ana")
-    doc = workflow.get_document(conn, ids[0])
-    assert doc["entered_by"] == "Ana" and doc["entered_at"]
+    doc_id = _approve_complete(env, ids)
+    with pytest.raises(workflow.WorkflowError, match="on hold"):
+        workflow.mark_entered(conn, doc_id, "Ana", on_hold=True)
+    workflow.mark_entered(conn, doc_id, "Ana")
+    doc = workflow.get_document(conn, doc_id)
+    assert doc["entered_by"] == "Ana" and doc["entered_at"] and not doc["entered_on_hold"]
     with pytest.raises(workflow.WorkflowError, match="Already"):
-        workflow.mark_entered(conn, ids[0], "Ana")
+        workflow.mark_entered(conn, doc_id, "Ana")
     assert conn.execute("SELECT actor FROM audit_log WHERE action='entered_kroll'").fetchone()[0] == "user:Ana"
+
+
+def test_incomplete_fax_can_only_be_entered_on_hold(env):
+    ids = _ready(env)
+    conn = env["conn"]
+    doc_id = _first_of_type(env, ids, "new_prescription")
+    _approve(env, doc_id, overrides={"quantity": None})
+    with pytest.raises(workflow.WorkflowError, match="incomplete"):
+        workflow.mark_entered(conn, doc_id, "Ana")
+    workflow.mark_entered(conn, doc_id, "Ana", on_hold=True)
+    assert workflow.get_document(conn, doc_id)["entered_on_hold"] == 1
+    row = conn.execute("SELECT * FROM audit_log WHERE action='entered_kroll_on_hold'").fetchone()
+    assert "Quantity" in row["note"]
+    note = workflow.get_document(conn, doc_id)["status_note"]
+    assert note.startswith("Incomplete: ") and "Quantity" in note and "quantity" not in note  # labels, not keys
 
 
 def test_entry_panel_shows_final_values_not_ai_values(env):
     ids = _ready(env)
     client = TestClient(create_app(conn=env["conn"], extractor=env["extractor"]))
-    doc_id = ids[0]
-    _approve(env, doc_id, overrides={"drug_name": "CORRECTED-DRUG-NAME"})
+    doc_id = _approve_complete(env, ids)
+    fields_before = workflow.get_fields(env["conn"], doc_id)
+    env["conn"].execute("UPDATE fields SET final_value='CORRECTED-DRUG-NAME' WHERE document_id=? AND name='drug_name'", (doc_id,))
+    env["conn"].commit()
+    assert fields_before["drug_name"]["ai_value"] != "CORRECTED-DRUG-NAME"
     html = client.get(f"/doc/{doc_id}").text
     assert "Enter in Kroll" in html and "CORRECTED-DRUG-NAME" in html
     sheet = client.get(f"/doc/{doc_id}/entry-sheet")
     assert sheet.status_code == 200 and "CORRECTED-DRUG-NAME" in sheet.text and "SYNTHETIC" in sheet.text
-    assert client.get(f"/doc/{ids[1]}/entry-sheet").status_code == 404  # not approved yet
+    unapproved = next(i for i in ids if workflow.get_document(env["conn"], i)["status"] == "needs_review")
+    assert client.get(f"/doc/{unapproved}/entry-sheet").status_code == 404
     # Opening the approved fax started the entry clock; marking it entered stops it.
     r = client.post(f"/doc/{doc_id}/mark-entered", data={"user": "Ana"}, follow_redirects=False)
     assert r.status_code == 303
@@ -164,6 +215,19 @@ def test_directory_autofills_fax_and_flags_mismatch(env):
     assert directory.find(conn, values["prescriber_registration_no"])["fax"] == "416-555-0177"
 
 
+def test_directory_never_matches_a_different_registration_no(env):
+    conn = env["conn"]
+    directory.add(conn, "Sam", {"name": "Dr. Same Name", "registration_no": "FAKE-R11111",
+                                "clinic_name": "North Test Clinic", "fax": "416-555-0101"})
+    assert directory.find(conn, "FAKE-R22222", "Dr. Same Name") is None  # same name, other doctor
+    assert directory.find(conn, None, "Dr. Same Name", "South Test Clinic") is None  # other clinic
+    assert directory.find(conn, None, "Dr. Same Name", "North Test Clinic")["fax"] == "416-555-0101"
+    directory.add(conn, "Sam", {"name": "Dr. Same Name", "clinic_name": "South Test Clinic"})
+    assert directory.find(conn, None, "Dr. Same Name") is None  # ambiguous name alone
+    note = conn.execute("SELECT note FROM audit_log WHERE action='directory_add' ORDER BY id").fetchone()["note"]
+    assert "FAKE-R11111" in note and "416-555-0101" in note
+
+
 def test_directory_edit_is_audited(env):
     conn = env["conn"]
     pid = directory.add(conn, "Sam", {"name": "Dr. Test Person", "fax": "416-555-0101"})
@@ -196,16 +260,20 @@ def test_follow_up_lifecycle_is_audited(env):
 
 
 def test_overdue_and_oldest_first(env):
+    ids = _ready(env)
     conn = env["conn"]
-    a = followups.log_refill_request(conn, "Sam", "Pat Example", "Drug A", prescriber_name="Dr. A", prescriber_fax="416-555-0111")
-    b = followups.log_refill_request(conn, "Sam", "Pat Example", "Drug B", prescriber_name="Dr. B")
+    pat = _patient(env, ids)
+    with pytest.raises(followups.FollowupError, match="synthetic"):
+        followups.log_refill_request(conn, "Sam", "Typed Real Person", "Drug", prescriber_name="Dr. A")
+    a = followups.log_refill_request(conn, "Sam", pat, "Drug A", prescriber_name="Dr. A", prescriber_fax="416-555-0111")
+    b = followups.log_refill_request(conn, "Sam", pat, "Drug B", prescriber_name="Dr. B")
     conn.execute("UPDATE requests SET faxed_at=? WHERE id=?", (stamp(now() - timedelta(days=4)), b))
     conn.commit()
     rows = followups.list_requests(conn, "open")
     assert [r["id"] for r in rows] == [b, a]
     assert followups.counts(conn) == {"open": 2, "overdue": 1, "drafted": 0}
     with pytest.raises(followups.FollowupError, match="fictional"):
-        followups.log_refill_request(conn, "Sam", "Pat", "Drug", prescriber_name="Dr. C", prescriber_fax="416-321-0000")
+        followups.log_refill_request(conn, "Sam", pat, "Drug", prescriber_name="Dr. C", prescriber_fax="416-321-0000")
 
 
 def test_refill_reply_suggests_matching_request(env):
@@ -215,7 +283,8 @@ def test_refill_reply_suggests_matching_request(env):
     _, values = _approve(env, doc_id)
     rid = followups.log_refill_request(conn, "Sam", values["patient_name"], values["drug_name"] or "x",
                                        prescriber_name=values["prescriber_name"])
-    followups.log_refill_request(conn, "Sam", "Someone Else", "x", prescriber_name=values["prescriber_name"])
+    other = next(p for p in followups.synthetic_patients(conn) if p != values["patient_name"])
+    followups.log_refill_request(conn, "Sam", other, "x", prescriber_name=values["prescriber_name"])
     matches = followups.suggest_matches(conn, doc_id, values)
     assert [m["id"] for m in matches] == [rid]
     assert followups.get(conn, rid)["status"] == "faxed"  # a suggestion changes nothing

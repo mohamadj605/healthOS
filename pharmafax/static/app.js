@@ -21,12 +21,13 @@
   if (table) {
     const rows = $$("tbody tr", table);
     const search = $("#doc-search");
-    let filter = new URLSearchParams(location.hash.slice(1)).get("status") || "all";
+    let filter = new URLSearchParams(location.hash.slice(1)).get("status") || "action";
     const apply = () => {
       const q = (search?.value || "").trim().toLowerCase();
       let shown = 0;
       rows.forEach((r) => {
         const okStatus = filter === "all" || r.dataset.status === filter || (filter === "to_enter" && r.dataset.stage === "to_enter") ||
+          (filter === "action" && (r.dataset.stage === "to_enter" || r.dataset.status === "new" || r.dataset.status === "needs_review")) ||
           (filter === "closed" && (r.dataset.status === "rejected" || r.dataset.status === "blocked"));
         const okText = !q || r.dataset.search.includes(q);
         r.hidden = !(okStatus && okText);
@@ -159,17 +160,25 @@
   }));
 
   // ---- Kroll entry panel: copy a value with its button or number key ----
+  const copyButtons = $$("[data-copy-value]");
+  let lastCopied = -1;
   const copyRow = async (btn) => {
+    lastCopied = copyButtons.indexOf(btn);
     const text = ($(btn.dataset.copyValue)?.textContent || "").trim();
     try { await navigator.clipboard.writeText(text); } catch (_) { return; }
     const row = btn.closest(".kroll-row");
     $$(".kroll-row.copied").forEach((r) => r.classList.remove("copied"));
     row?.classList.add("copied");
   };
-  $$("[data-copy-value]").forEach((b) => b.addEventListener("click", () => copyRow(b)));
+  copyButtons.forEach((b) => b.addEventListener("click", () => copyRow(b)));
   if ($("#kroll-panel")) {
     document.addEventListener("keydown", (e) => {
       if (typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === " " && copyButtons.length) {
+        e.preventDefault();
+        copyRow(copyButtons[(lastCopied + 1) % copyButtons.length]);
+        return;
+      }
       const btn = $(`[data-key="${e.key}"]`);
       if (btn) { e.preventDefault(); copyRow(btn); }
     });

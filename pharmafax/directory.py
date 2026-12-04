@@ -41,19 +41,26 @@ def get(conn, prescriber_id: int):
     return row
 
 
-def find(conn, registration_no: str | None = None, name: str | None = None):
-    """Registration number first, then normalized name. None if no match."""
+def find(conn, registration_no: str | None = None, name: str | None = None, clinic: str | None = None):
+    """The directory entry for a prescriber, or None.
+
+    Deliberately strict, because a wrong match sends a patient's details to
+    the wrong clinic:
+    - registration no. on the page: match on it only, never on the name;
+    - otherwise name plus clinic, when the page names a clinic;
+    - otherwise name alone, only if exactly one entry has that name.
+    """
     reg = (registration_no or "").strip()
     if reg:
-        row = conn.execute("SELECT * FROM prescribers WHERE registration_no=?", (reg,)).fetchone()
-        if row:
-            return row
+        return conn.execute("SELECT * FROM prescribers WHERE registration_no=?", (reg,)).fetchone()
     key = normalize_name(name)
-    if key:
-        for row in conn.execute("SELECT * FROM prescribers ORDER BY id"):
-            if normalize_name(row["name"]) == key:
-                return row
-    return None
+    if not key:
+        return None
+    same_name = [r for r in conn.execute("SELECT * FROM prescribers ORDER BY id") if normalize_name(r["name"]) == key]
+    clinic_key = normalize_name(clinic)
+    if clinic_key:
+        same_name = [r for r in same_name if normalize_name(r["clinic_name"]) == clinic_key]
+    return same_name[0] if len(same_name) == 1 else None
 
 
 def search(conn, q: str = ""):
@@ -81,14 +88,15 @@ def add(conn, user: str, data: dict, source_doc_id: int | None = None) -> int:
     if not user:
         raise DirectoryError("Enter your name to add to the directory.")
     clean = _clean(data)
-    if clean["registration_no"] and find(conn, registration_no=clean["registration_no"]):
+    if clean["registration_no"] and find(conn, registration_no=clean["registration_no"]) is not None:
         raise DirectoryError(f"Registration no. {clean['registration_no']} is already in the directory.")
     cur = conn.execute(
         "INSERT INTO prescribers (name, registration_no, clinic_name, phone, fax, confirmed_by, confirmed_at)"
         " VALUES (?,?,?,?,?,?,?)",
         (*[clean[c] for c in COLUMNS], user, stamp()),
     )
-    audit(conn, f"user:{user}", "directory_add", source_doc_id, note=f"prescriber #{cur.lastrowid}: {clean['name']}")
+    saved = "; ".join(f"{LABELS[c]}: {clean[c]}" for c in COLUMNS if clean[c])
+    audit(conn, f"user:{user}", "directory_add", source_doc_id, note=f"prescriber #{cur.lastrowid}: {saved}")
     conn.commit()
     return cur.lastrowid
 
@@ -137,7 +145,7 @@ def compare(conn, final: dict) -> dict:
     page = from_final_values(final)
     if not page["name"]:
         return {"entry": None, "suggest": None, "mismatches": []}
-    entry = find(conn, page["registration_no"], page["name"])
+    entry = find(conn, page["registration_no"], page["name"], page["clinic_name"])
     if entry is None:
         return {"entry": None, "suggest": page, "mismatches": []}
     mismatches = [

@@ -66,7 +66,10 @@
   <summary class="card-head" style="cursor:pointer"><h2>{{ icon("plus", 16) }} Log a refill request you faxed</h2><span class="muted small">For requests sent from Kroll or by hand, so the reply is tracked here</span></summary>
   <form method="post" action="/requests/log-refill">
     <div class="form-grid">
-      <label><span>Patient name</span><input class="input" name="patient_name" required></label>
+      <label><span>Patient (synthetic faxes only)</span>
+        <select class="input" name="patient_name" required><option value="">Choose a patient…</option>
+          {% for p in patients %}<option>{{ p }}</option>{% endfor %}
+        </select></label>
       <label><span>Drug (as on the label)</span><input class="input" name="drug_name" required></label>
       <label><span>Prescriber from directory</span>
         <select class="input" name="prescriber_id"><option value="">Not in directory, type below</option>
@@ -77,7 +80,7 @@
       <label><span>Note (optional)</span><input class="input" name="detail"></label>
       <label><span>Your name</span><input class="input" name="user" value="{{ reviewer }}" required></label>
     </div>
-    <div class="kroll-foot"><span class="muted small">Logged as already faxed: the reply clock starts now.</span><span class="grow"></span><button class="btn btn-primary btn-sm">Log request</button></div>
+    <div class="kroll-foot"><span class="muted small">Logged as already faxed: the reply clock starts now. Demo: patients come from the synthetic faxes only.</span><span class="grow"></span><button class="btn btn-primary btn-sm">Log request</button></div>
   </form>
 </details>
 {% endblock %}
