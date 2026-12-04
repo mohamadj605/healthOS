@@ -1,6 +1,6 @@
 """Web app: inbox -> review screen -> approve / reject. Run with:
 
-    uvicorn pharmafax.app:create_app --factory --reload
+    python -m uvicorn pharmafax.app:create_app --factory --reload
 """
 
 from __future__ import annotations

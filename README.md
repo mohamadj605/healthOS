@@ -25,7 +25,7 @@ a different flow:
 ```bash
 pip install -r requirements.txt
 python -m pharmafax.synthetic --n 60 --seed 42
-uvicorn pharmafax.app:create_app --factory --reload
+python -m uvicorn pharmafax.app:create_app --factory --reload
 ```
 
 Open http://127.0.0.1:8000, click **Load synthetic faxes**, then **Draft fields
@@ -41,7 +41,7 @@ can demo the review screen offline and see why every field needs a human look.
 ant auth login            # or: export ANTHROPIC_API_KEY=...
 export HEALTHOS_EXTRACTOR=claude
 python -m evals.run_eval --extractor claude --limit 5 --yes   # small, paid test first
-uvicorn pharmafax.app:create_app --factory --reload
+python -m uvicorn pharmafax.app:create_app --factory --reload
 ```
 
 Each fax is one API call. It uses structured output, so the response always

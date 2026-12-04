@@ -46,7 +46,7 @@ field against the page and approves it. Every action is logged.
 ```bash
 pip install -r requirements.txt
 python -m pharmafax.synthetic --n 60 --seed 42             # make fake faxes in ./data
-uvicorn pharmafax.app:create_app --factory --reload         # http://127.0.0.1:8000
+python -m uvicorn pharmafax.app:create_app --factory --reload         # http://127.0.0.1:8000
 python -m pytest -q                                         # tests
 python -m evals.run_eval --extractor mock                   # eval, free
 python -m evals.run_eval --extractor claude --limit 5 --yes # eval, calls the API (costs money)

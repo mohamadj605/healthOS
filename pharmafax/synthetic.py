@@ -62,19 +62,19 @@ _FONT_CANDIDATES = {
         "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
         "DejaVuSansMono.ttf",
-        "Courier New.ttf",
+        "cour.ttf",  # Windows
     ],
     "bold": [
         "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
         "DejaVuSans-Bold.ttf",
-        "Arial Bold.ttf",
+        "arialbd.ttf",  # Windows
     ],
     "hand": [
         "/usr/share/fonts/truetype/freefont/FreeSerifItalic.ttf",
         "/usr/share/fonts/truetype/liberation/LiberationSerif-Italic.ttf",
         "DejaVuSerif-Italic.ttf",
-        "Times New Roman Italic.ttf",
+        "timesi.ttf",  # Windows
     ],
 }
 
