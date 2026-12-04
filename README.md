@@ -22,6 +22,12 @@ a different flow:
 
 ## Quick start (no API key needed)
 
+**Windows:** double-click `start.bat` in this folder. It installs what's needed,
+creates the fake faxes on first run, starts the app and opens your browser.
+**Mac/Linux:** run `./start.sh`.
+
+Or step by step:
+
 ```bash
 pip install -r requirements.txt
 python -m pharmafax.synthetic --n 60 --seed 42
