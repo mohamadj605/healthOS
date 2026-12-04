@@ -33,3 +33,21 @@ of Pharmacists public register, looked up one at a time (no bulk scraping).
 - If anyone says "no thanks", set `opted_out` to `yes` and never contact them again.
 - Business contact details only. Never record patient information here.
 - Email templates and anti-spam (CASL) rules: [docs/interview-kit.md](../docs/interview-kit.md#4-email-and-phone-outreach).
+
+## Making email drafts and the call sheet
+
+```bash
+copy outreach\sender.example.json outreach\sender.json    # Windows (Mac/Linux: cp)
+# edit sender.json: your name, email, team name, mailing address, phone
+python outreach/make_drafts.py
+```
+
+- Creates `outreach/drafts/first_<pharmacy>.eml` for each pharmacy with a
+  `published_email`. Double-click one to open it in Outlook as an unsent
+  draft, read it, then click Send yourself.
+- Creates `outreach/drafts/call_sheet.md` for pharmacies with no published email.
+- Skips anyone marked `opted_out` or already contacted.
+- After sending, put the date in `contacted_on`. A week later, run
+  `python outreach/make_drafts.py --follow-up` for one follow-up only.
+- `sender.json` and `drafts/` stay on your computer (they're in `.gitignore`).
+- Nothing is ever sent automatically.

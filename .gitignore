@@ -11,3 +11,7 @@ __pycache__/
 *.pyc
 .pytest_cache/
 .venv/
+
+# Outreach: personal sender details and generated drafts
+outreach/sender.json
+outreach/drafts/
