@@ -172,6 +172,71 @@ complete.
 
 ---
 
+## 4. Email and phone outreach
+
+Target list: [outreach/pharmacies_m1r.csv](../outreach/pharmacies_m1r.csv).
+Best order: **email (only if an address is published) → phone call 2 business
+days later → walk-in.**
+
+### Anti-spam rules (CASL), plain English (not legal advice)
+
+- Only email an address the **pharmacy itself publicly posts** (its website or
+  Google listing), with no note next to it refusing unsolicited email, and only
+  about their pharmacy business.
+- Never buy lists, guess addresses (firstname@...), scrape directories in bulk,
+  or use personal addresses.
+- Every email includes your name, the team/company name, a **mailing address**,
+  a phone number, and an opt-out line. Honour opt-outs immediately and mark
+  `opted_out` in the list.
+- Send by hand from a real person's address, about 10–20 a day. No blasts.
+- One follow-up email at most. After that, call or walk in.
+- Never fax pharmacies for outreach. The fax line is for prescriptions.
+- Never ask for, or accept, real faxes or patient details by email.
+
+### First email
+
+> **Subject:** Quick question about faxes at [Pharmacy name]
+>
+> Hi [Owner first name],
+>
+> I'm [Your name], part of a small Toronto team looking at how independent
+> pharmacies handle incoming faxed prescriptions and refill requests,
+> especially since PrescribeIT shut down in May.
+>
+> I'm not selling anything. We're trying to learn how it really works before
+> we build anything. Could I buy you a coffee for 15 minutes sometime in the
+> next two weeks, at a time that suits you?
+>
+> Thanks,
+> [Your name]
+> [Team/company name] · [Mailing address] · [Phone]
+>
+> *If you'd rather not hear from us, just reply "no thanks" and we won't
+> contact you again.*
+
+### Follow-up (5–7 days later, once only)
+
+> **Subject:** Re: Quick question about faxes at [Pharmacy name]
+>
+> Hi [Owner first name], just bringing this back to the top of your inbox.
+> Fifteen minutes, your time and place, no pitch. If now's a bad time, is
+> there a better month, or another owner you'd suggest I speak with?
+>
+> [Signature and opt-out line as above]
+
+### Phone call (30 seconds)
+
+> "Hi, may I speak with [Owner]? … I'm [Name], with a small Toronto team
+> looking at how independent pharmacies handle faxes and refill requests. I'm
+> not selling anything, just asking for 15 minutes over coffee. Is there a day
+> that works? … If not, is there a good time for me to drop by?"
+
+Call mid-afternoon Tuesday to Thursday, the same window as walk-ins. If the
+person who answers says the owner is busy, ask for the best time and the
+owner's name, and note both in the list.
+
+---
+
 ## Interview log
 
 One row per visit. Business details only, no patient information.
