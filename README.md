@@ -55,6 +55,11 @@ is written and to mark anything unclear as low confidence.
 are the dangerous ones, so a change only counts as an improvement if
 unflagged errors don't go up. Results are saved to `evals/results/`.
 
+## Customer interviews
+
+See [docs/interview-kit.md](docs/interview-kit.md): walk-in and observation
+scripts, the five blunt questions, the no-patient-data rule, and an interview log.
+
 ## Before any real patient data (not done yet)
 
 This prototype is deliberately not ready for real data. Before a paid pilot
