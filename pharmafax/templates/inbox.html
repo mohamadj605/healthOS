@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Inbox{% endblock %}
+{% block body %}
+<div style="display:flex; gap:10px; align-items:center; margin-bottom:16px;">
+  <form method="post" action="/ingest"><button>Load synthetic faxes</button></form>
+  <form method="post" action="/process-all"><button class="primary">Draft fields for all new faxes</button></form>
+  <span class="muted">
+    {% for s in ["new", "needs_review", "approved", "rejected", "blocked"] %}
+      {{ s.replace("_", " ") }}: <b>{{ counts.get(s, 0) }}</b>{% if not loop.last %} · {% endif %}
+    {% endfor %}
+  </span>
+</div>
+{% if not docs %}
+  <p>No faxes yet. Generate them with <code>python -m pharmafax.synthetic</code>, then click <b>Load synthetic faxes</b>.</p>
+{% else %}
+<table>
+  <tr><th>#</th><th>File</th><th>Received</th><th>Type</th><th>Status</th><th>Note</th></tr>
+  {% for d in docs %}
+  <tr>
+    <td><a href="/doc/{{ d.id }}">{{ d.id }}</a></td>
+    <td><a href="/doc/{{ d.id }}">{{ d.filename }}</a></td>
+    <td class="muted">{{ d.received_at }}</td>
+    <td>{{ (d.document_type or "").replace("_", " ") }}</td>
+    <td><span class="pill {{ d.status }}">{{ d.status.replace("_", " ") }}</span></td>
+    <td class="muted">{{ d.status_note or "" }}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% endif %}
+{% endblock %}

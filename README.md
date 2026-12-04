@@ -1,0 +1,78 @@
+# healthOS: fax intake for independent pharmacies (prototype)
+
+> **Synthetic data only.** This is a "look, don't touch" demo. It contains no
+> real patient information and must not be used with any.
+
+Most prescriptions still reach Ontario community pharmacies by fax, and
+PrescribeIT ended on May 29, 2026. Staff read each fax, retype it into the
+pharmacy system and chase prescribers for missing details. This prototype shows
+a different flow:
+
+1. **Inbox.** Faxes arrive (here: generated fake faxes).
+2. **Draft.** An extractor reads each fax into fields (patient, drug as written,
+   quantity, prescriber, signature present, refill decision...) and flags
+   anything uncertain or missing.
+3. **Review.** A staff member sees the fax beside the fields, fixes anything
+   wrong, ticks each flagged field, and approves. Approval means "the
+   transcription matches the page", not "fill this prescription".
+4. **Follow up.** For an incomplete prescription, one click drafts a "missing
+   information" fax to the prescriber. In this prototype, drafts can't be sent.
+5. **Audit.** Every draft, edit, confirmation, approval and rejection is logged
+   with who and when, in an append-only table.
+
+## Quick start (no API key needed)
+
+```bash
+pip install -r requirements.txt
+python -m pharmafax.synthetic --n 60 --seed 42
+uvicorn pharmafax.app:create_app --factory --reload
+```
+
+Open http://127.0.0.1:8000, click **Load synthetic faxes**, then **Draft fields
+for all new faxes**, and open any fax.
+
+By default the app uses the **mock extractor**. It reads the generator's answer
+key and adds deliberate mistakes, some of them marked high confidence, so you
+can demo the review screen offline and see why every field needs a human look.
+
+## Using Claude for extraction
+
+```bash
+ant auth login            # or: export ANTHROPIC_API_KEY=...
+export HEALTHOS_EXTRACTOR=claude
+python -m evals.run_eval --extractor claude --limit 5 --yes   # small, paid test first
+uvicorn pharmafax.app:create_app --factory --reload
+```
+
+Each fax is one API call. It uses structured output, so the response always
+matches the field schema. The prompt tells the model to transcribe only what
+is written and to mark anything unclear as low confidence.
+
+## Measuring quality
+
+`python -m evals.run_eval` reports document-type accuracy, field accuracy and
+**unflagged errors** (fields that were wrong but marked high confidence). Those
+are the dangerous ones, so a change only counts as an improvement if
+unflagged errors don't go up. Results are saved to `evals/results/`.
+
+## Before any real patient data (not done yet)
+
+This prototype is deliberately not ready for real data. Before a paid pilot
+touches real faxes:
+
+- [ ] Signed pilot agreement and PHIPA-compliant service provider agreement with each pharmacy
+- [ ] Privacy officer named, plus a privacy policy, security summary and breach response plan
+- [ ] Privacy impact assessment, plus a decision on where AI processing happens (in Canada, or disclosed and covered contractually)
+- [ ] Commercial API terms, data processing agreement, and zero data retention requested from the AI provider
+- [ ] Hosting, database and file storage in a Canadian cloud region, encrypted, with MFA and access logs
+- [ ] Cloud fax provider that stores data in Canada
+- [ ] Real authentication with named accounts (replacing the free-text reviewer name)
+- [ ] Retention and deletion policy implemented
+- [ ] Review of templates by a Canadian health privacy lawyer
+
+## Scope
+
+Administrative transcription and completeness checks only. The software does not
+suggest, correct or check drugs, doses or interactions, and it does not decide
+whether a prescription should be filled. Those decisions remain with the
+licensed pharmacist.

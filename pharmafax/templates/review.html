@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+{% block title %}Fax #{{ doc.id }}{% endblock %}
+{% block body %}
+<style>
+  .split { display:grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap:20px; align-items:start; }
+  .doc-img { background:#fff; border:1px solid var(--line); position:sticky; top:10px; max-height:calc(100vh - 30px); overflow:auto; }
+  .doc-img img { width:100%; display:block; cursor:zoom-in; }
+  .doc-img img.zoom { width:180%; cursor:zoom-out; }
+  .panel { background:#fff; border:1px solid var(--line); border-radius:8px; padding:16px; }
+  .frow { display:grid; grid-template-columns: 190px 1fr 74px; gap:8px; padding:8px; border-bottom:1px solid var(--line); align-items:start; }
+  .frow.attn { background:var(--warn); border-left:4px solid var(--warn-line); }
+  .frow label { font-size:13px; font-weight:600; }
+  .req { color:#b3261e; }
+  .src { font-size:12px; color:var(--muted); margin-top:3px; font-style:italic; }
+  .conf { font-size:12px; text-align:center; }
+  .conf.low { color:#8a5a00; font-weight:600; }
+  .confirm { font-size:12px; margin-top:4px; display:block; }
+  .actions { display:flex; gap:10px; margin-top:14px; align-items:center; flex-wrap:wrap; }
+  pre.draft { white-space:pre-wrap; background:#fafafa; border:1px dashed var(--line); padding:10px; font-size:13px; }
+  details summary { cursor:pointer; color:var(--accent); margin-top:14px; }
+</style>
+
+<p><a href="/">&larr; Inbox</a> · <b>{{ doc.filename }}</b>
+  · <span class="pill {{ doc.status }}">{{ doc.status.replace("_", " ") }}</span>
+  {% if doc.extractor %}<span class="muted">· drafted by {{ doc.extractor }}</span>{% endif %}
+  {% if next_id %} · <a href="/doc/{{ next_id }}">Next to review &rarr;</a>{% endif %}</p>
+
+<div class="split">
+  <div class="doc-img"><img src="/doc/{{ doc.id }}/image" alt="Fax page" onclick="this.classList.toggle('zoom')"></div>
+
+  <div>
+  {% if doc.status == "new" %}
+    <div class="panel">
+      <p>This fax has not been read yet.</p>
+      <form method="post" action="/doc/{{ doc.id }}/process"><button class="primary">Draft fields</button></form>
+    </div>
+
+  {% elif doc.status == "blocked" %}
+    <div class="panel"><p><b>Blocked:</b> {{ doc.status_note }}</p>
+      <p class="muted">This prototype only accepts generator-made synthetic documents. Nothing from this fax was stored.</p></div>
+
+  {% elif doc.status == "needs_review" %}
+    <form method="post" action="/doc/{{ doc.id }}/approve" class="panel">
+      <p class="muted" style="margin-top:0">Check each field against the fax. Yellow rows were flagged (low confidence or a
+        required field is empty) and must be ticked before you can approve. Approving means the transcription matches the
+        page. Whether to fill the prescription is still your professional decision.</p>
+      <div class="frow" style="grid-template-columns:190px 1fr">
+        <label>Document type</label>
+        <select name="document_type">
+          {% for t in doc_types %}<option value="{{ t }}" {% if t == doc.document_type %}selected{% endif %}>{{ t.replace("_", " ") }}</option>{% endfor %}
+        </select>
+      </div>
+      {% for name, label in labels.items() %}
+        {% set f = fields[name] %}
+        <div class="frow {% if name in attention %}attn{% endif %}">
+          <label for="v_{{ name }}">{{ label }}{% if name in required %} <span class="req" title="required">*</span>{% endif %}</label>
+          <div>
+            {% if name in enums %}
+              <select id="v_{{ name }}" name="value__{{ name }}">
+                <option value="">(none)</option>
+                {% for opt in enums[name] %}<option {% if opt == f.ai_value %}selected{% endif %}>{{ opt }}</option>{% endfor %}
+              </select>
+            {% else %}
+              <input type="text" id="v_{{ name }}" name="value__{{ name }}" value="{{ f.ai_value or '' }}">
+            {% endif %}
+            {% if f.ai_source_text %}<div class="src">on page: “{{ f.ai_source_text }}”</div>
+            {% elif not f.ai_value %}<div class="src">not found on page</div>{% endif %}
+            {% if name in attention %}
+              <label class="confirm"><input type="checkbox" name="confirm__{{ name }}"> I checked this against the fax</label>
+            {% endif %}
+          </div>
+          <div class="conf {{ f.ai_confidence }}">{% if f.ai_value or f.ai_confidence == "low" %}{{ f.ai_confidence }}{% endif %}</div>
+        </div>
+      {% endfor %}
+      <div class="actions">
+        <input type="text" name="reviewer" value="{{ reviewer }}" placeholder="Your name (required)" style="max-width:220px">
+        <button class="primary">Approve transcription</button>
+      </div>
+    </form>
+    <form method="post" action="/doc/{{ doc.id }}/reject" class="panel" style="margin-top:12px">
+      <div class="actions" style="margin-top:0">
+        <input type="text" name="reviewer" value="{{ reviewer }}" placeholder="Your name" style="max-width:180px">
+        <input type="text" name="reason" placeholder="Reason (e.g. not for our pharmacy, duplicate)" style="max-width:320px">
+        <button>Reject</button>
+      </div>
+    </form>
+
+  {% else %}
+    <div class="panel">
+      {% if doc.status == "rejected" %}<p><b>Rejected:</b> {{ doc.status_note }}</p>{% endif %}
+      {% if doc.status == "approved" %}
+        <p><b>Approved transcription</b> ({{ doc.document_type.replace("_", " ") }}).
+        {% if missing %}<br><span class="req">Incomplete:</span> {% for n in missing %}{{ labels[n] }}{% if not loop.last %}, {% endif %}{% endfor %}{% endif %}</p>
+      {% endif %}
+      <table>
+        <tr><th>Field</th><th>Approved value</th><th>AI draft</th></tr>
+        {% for name, label in labels.items() %}{% set f = fields[name] %}
+          {% if f.final_value or f.ai_value %}
+          <tr><td>{{ label }}</td><td><b>{{ f.final_value or "" }}</b></td>
+            <td class="muted">{% if f.ai_value != f.final_value %}{{ f.ai_value or "(empty)" }} → edited{% else %}same{% endif %}</td></tr>
+          {% endif %}
+        {% endfor %}
+      </table>
+      {% if doc.status == "approved" and missing %}
+        <form method="post" action="/doc/{{ doc.id }}/draft-missing-info" class="actions">
+          <input type="text" name="reviewer" value="{{ reviewer }}" placeholder="Your name" style="max-width:200px">
+          <button>Draft "missing information" fax to prescriber</button>
+        </form>
+      {% endif %}
+      {% for d in drafts %}
+        <p class="muted" style="margin-bottom:4px">Draft #{{ d.id }} by {{ d.created_by }} · {{ d.created_at }} · <b>not sent</b> (sending is disabled in this prototype)</p>
+        <pre class="draft">{{ d.body }}</pre>
+      {% endfor %}
+    </div>
+  {% endif %}
+
+  <details><summary>History for this document ({{ history|length }})</summary>
+    <table>{% for r in history %}
+      <tr><td class="muted">{{ r.at }}</td><td>{{ r.actor }}</td><td>{{ r.action }}</td><td>{{ r.field or "" }}</td>
+          <td>{{ r.before if r.before is not none else "" }}{% if r.action == "edit" %} → {{ r.after if r.after is not none else "(empty)" }}{% endif %}</td>
+          <td class="muted">{{ r.note or "" }}</td></tr>
+    {% endfor %}</table>
+  </details>
+  </div>
+</div>
+{% endblock %}
