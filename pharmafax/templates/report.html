@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Owner report · {{ r.label }}{% endblock %}
+{% block body %}
+{% set t = r.timing %}
+<div class="page-head no-print">
+  <div><h1>Monthly owner report</h1><p>Counts and times only. No patient information appears on this page.</p></div>
+  <form method="get" action="/report" class="btn-group">
+    <select class="input" name="month" onchange="this.form.submit()" aria-label="Month" style="width:auto">
+      {% for m in months %}<option value="{{ m }}" {% if m == r.month %}selected{% endif %}>{{ m }}</option>{% endfor %}
+    </select>
+    <button type="button" class="btn" onclick="window.print()">{{ icon("printer") }} Print</button>
+  </form>
+</div>
+
+<article class="card report">
+  <header class="report-head">
+    <div><h2>{{ r.label }}</h2><div class="muted small">healthOS fax intake · synthetic demo data</div></div>
+  </header>
+
+  <div class="report-kpis">
+    <div><div class="v">{{ r.received }}</div><div class="l">Faxes received</div></div>
+    <div><div class="v">{{ r.entered }}</div><div class="l">Entered in Kroll</div></div>
+    <div><div class="v">{{ duration(t.median_total) if t.median_total is not none else "–" }}</div><div class="l">Median time per fax</div></div>
+    <div><div class="v">{% if r.saved_hours is not none %}{{ r.saved_hours }} h{% else %}–{% endif %}</div><div class="l">Est. staff time saved</div></div>
+  </div>
+
+  <section>
+    <h3>Time saved (estimate)</h3>
+    {% if t.baseline %}
+      <p>Σ (your baseline − measured time) over {{ t.complete }} fax{{ "es" if t.complete != 1 }} that were both reviewed and entered this month.
+        Your baseline: <b>{{ duration(t.baseline) }}</b> per fax, from <a href="/settings">Settings</a>.
+        Estimate: <b>{{ duration(t.saved_seconds) }}</b>{% if r.saved_hours is not none %} ({{ r.saved_hours }} h){% endif %}.</p>
+    {% else %}
+      <p class="muted">Set <a href="/settings">your baseline</a> (seconds per fax before healthOS) to see an estimate. We don't use industry averages.</p>
+    {% endif %}
+    <table class="table compact">
+      <tr><td>Median review time</td><td class="num">{{ duration(t.median_review) }}</td></tr>
+      <tr><td>Median Kroll entry time</td><td class="num">{{ duration(t.median_entry) }}</td></tr>
+      <tr><td>Faxes with timing recorded</td><td class="num">{{ t.handled }}</td></tr>
+    </table>
+  </section>
+
+  <div class="report-cols">
+    <section>
+      <h3>Faxes by type</h3>
+      <table class="table compact">
+        {% for k, v in r.by_type.items() %}<tr><td>{{ k }}</td><td class="num">{{ v }}</td></tr>{% else %}<tr><td class="muted">None</td><td></td></tr>{% endfor %}
+      </table>
+      <h3>Outcome</h3>
+      <table class="table compact">
+        {% for k in ("approved", "needs_review", "new", "rejected", "blocked") %}{% if r.by_status.get(k) %}
+        <tr><td>{{ k.replace("_", " ")|capitalize }}</td><td class="num">{{ r.by_status[k] }}</td></tr>{% endif %}{% endfor %}
+      </table>
+    </section>
+    <section>
+      <h3>Quality</h3>
+      <table class="table compact">
+        <tr><td>Fields corrected by reviewers</td><td class="num">{{ r.corrected }}</td></tr>
+        <tr><td>Flagged fields confirmed as read</td><td class="num">{{ r.confirmed }}</td></tr>
+      </table>
+      <h3>Rejected faxes</h3>
+      <table class="table compact">
+        {% for k, v in r.rejects.items() %}{% if v %}<tr><td>{{ k }}</td><td class="num">{{ v }}</td></tr>{% endif %}{% endfor %}
+        {% if r.other_rejects %}<tr><td>Other (typed reason, not shown)</td><td class="num">{{ r.other_rejects }}</td></tr>{% endif %}
+        {% if not r.other_rejects and not r.rejects.values()|sum %}<tr><td class="muted">None</td><td></td></tr>{% endif %}
+      </table>
+    </section>
+  </div>
+
+  <section>
+    <h3>Follow-ups with clinics</h3>
+    <table class="table compact">
+      <tr><td>Missing-info requests opened</td><td class="num">{{ r.followups_opened.missing_info }}</td></tr>
+      <tr><td>Refill requests logged</td><td class="num">{{ r.followups_opened.refill_request }}</td></tr>
+      <tr><td>Answered this month</td><td class="num">{{ r.followups_answered }}</td></tr>
+      <tr><td>Median days to answer</td><td class="num">{{ r.median_days_to_answer if r.median_days_to_answer is not none else "–" }}</td></tr>
+      <tr><td>Open now · over {{ overdue_days }} days</td><td class="num">{{ r.open_now }} · <b {% if r.overdue_now %}class="text-bad"{% endif %}>{{ r.overdue_now }}</b></td></tr>
+    </table>
+  </section>
+  <p class="muted small report-foot">Times are measured in the app from opening a fax to approving it, and from opening the Kroll panel to "Entered in Kroll". Idle time over the cap in Settings isn't counted. "Time saved" is an estimate against the baseline you entered.</p>
+</article>
+{% endblock %}

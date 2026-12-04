@@ -16,8 +16,15 @@
     </div>
     <nav class="nav">
       <div class="nav-label">Workspace</div>
-      <a href="/" class="{% if active == 'inbox' %}active{% endif %}">{{ icon("inbox") }} Inbox</a>
+      <a href="/" class="{% if active == 'inbox' %}active{% endif %}">{{ icon("inbox") }} Inbox
+        {% if nav_to_enter %}<span class="nav-count" title="Approved, not entered in Kroll">{{ nav_to_enter }}</span>{% endif %}</a>
+      <a href="/requests" class="{% if active == 'requests' %}active{% endif %}">{{ icon("mail") }} Follow-ups
+        {% if nav_followups.open %}<span class="nav-count {% if nav_followups.overdue %}warn{% endif %}" title="Open follow-ups{% if nav_followups.overdue %}, {{ nav_followups.overdue }} over {{ overdue_days }} days{% endif %}">{{ nav_followups.open }}</span>{% endif %}</a>
+      <a href="/directory" class="{% if active == 'directory' %}active{% endif %}">{{ icon("book") }} Directory</a>
+      <div class="nav-label">Owner</div>
+      <a href="/report" class="{% if active == 'report' %}active{% endif %}">{{ icon("chart") }} Monthly report</a>
       <a href="/audit" class="{% if active == 'audit' %}active{% endif %}">{{ icon("log") }} Audit log</a>
+      <a href="/settings" class="{% if active == 'settings' %}active{% endif %}">{{ icon("settings") }} Settings</a>
     </nav>
     <div class="sidebar-foot">
       Reader: <b>{{ "Mock (offline)" if extractor_mode == "mock" else "Claude" }}</b><br>

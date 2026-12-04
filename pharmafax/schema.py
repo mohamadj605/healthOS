@@ -43,6 +43,17 @@ FIELD_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
 )
 assert sorted(n for _, names in FIELD_GROUPS for n in names) == sorted(FIELDS)
 
+# Order fields appear in the Kroll entry panel, so staff can copy them top to
+# bottom while typing. This order is an assumption: check it against how
+# technicians actually enter a prescription (observe steps only, never screens).
+KROLL_ENTRY_ORDER: tuple[str, ...] = (
+    "patient_name", "patient_dob", "patient_health_card",
+    "prescriber_name", "prescriber_registration_no",
+    "drug_name", "strength", "dosage_form", "directions", "quantity", "refills", "date_written",
+    "refill_decision",
+)
+assert set(KROLL_ENTRY_ORDER) <= set(FIELDS)
+
 DOCUMENT_TYPE_LABELS = {
     "new_prescription": "New prescription",
     "refill_authorization_response": "Refill response",

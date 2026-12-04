@@ -30,7 +30,7 @@
       <button class="btn btn-ghost btn-sm" id="zoom-fit" title="Fit width (0)">{{ icon("maximize") }} Fit</button>
       <button class="btn btn-ghost btn-sm" id="rotate" title="Rotate">{{ icon("rotate") }} Rotate</button>
       <span class="spacer"></span>
-      <span class="muted small">{{ doc.filename }} · received {{ doc.received_at[:16] }}</span>
+      <span class="muted small">{{ doc.filename }} · received {{ local_time(doc.received_at) }}</span>
     </div>
     <div class="viewer-stage" id="viewer-stage">
       <img id="doc-image" src="/doc/{{ doc.id }}/image" alt="Faxed page {{ doc.filename }}">
@@ -122,7 +122,8 @@
           <div class="form-row"><label for="reject-reason">Reason</label>
             <input class="input" id="reject-reason" name="reason" required placeholder="e.g. Not for our pharmacy">
           </div>
-          <div class="chips"><button type="button" class="chip">Not for our pharmacy</button><button type="button" class="chip">Duplicate</button><button type="button" class="chip">Unreadable, asked for resend</button><button type="button" class="chip">Wrong patient</button></div>
+          <div class="chips">{% for r in reject_reasons %}<button type="button" class="chip">{{ r }}</button>{% endfor %}</div>
+          <p class="muted small" style="margin:0">Use a chip where you can. Typed reasons are kept out of the owner report.</p>
           <div class="form-row"><label for="reject-reviewer">Your name</label>
             <input class="input" id="reject-reviewer" name="reviewer" value="{{ reviewer }}" required>
           </div>
@@ -141,30 +142,118 @@
       <div class="banner ok">{{ icon("check-circle") }}<div><b>Approved and complete</b>The transcription was checked by a person and is ready to enter in the pharmacy system.</div></div>
     {% endif %}
 
-    {% if doc.status == "approved" and missing %}
+    {% if doc.status == "approved" %}
+    {# ---- B1: Kroll entry panel ---- #}
+    <section class="card kroll" id="kroll-panel" aria-label="Enter in Kroll">
+      <div class="card-head">
+        <div><h2>Enter in Kroll</h2><div class="muted small">Checked values in entry order. Press <kbd>1</kbd>–<kbd>9</kbd> to copy a row.</div></div>
+        <a class="btn btn-sm" href="/doc/{{ doc.id }}/entry-sheet" target="_blank" rel="noopener">{{ icon("printer") }} Print sheet</a>
+      </div>
+      <ol class="kroll-rows">
+      {% for name, label, value in kroll %}
+        <li class="kroll-row {% if not value %}is-empty{% endif %}">
+          <span class="k-idx">{{ loop.index if loop.index < 10 else "" }}</span>
+          <span class="k-label">{{ label.replace(" (as written)", "").replace(" (YYYY-MM-DD)", "").replace(" (approved / denied)", "") }}</span>
+          <span class="k-value mono" id="k-{{ name }}">{{ value or "Not on page" }}</span>
+          {% if value %}<button type="button" class="btn btn-ghost btn-icon k-copy" data-copy-value="#k-{{ name }}" {% if loop.index < 10 %}data-key="{{ loop.index }}"{% endif %} title="Copy{% if loop.index < 10 %} ({{ loop.index }}){% endif %}" aria-label="Copy {{ label }}">{{ icon("copy") }}</button>{% else %}<span></span>{% endif %}
+        </li>
+      {% endfor %}
+      </ol>
+      <div class="kroll-foot">
+      {% if doc.entered_at %}
+        <span class="entered">{{ icon("check-circle") }}<span>Entered in Kroll by <b>{{ doc.entered_by }}</b> · {{ local_time(doc.entered_at) }}</span></span>
+      {% else %}
+        <form method="post" action="/doc/{{ doc.id }}/mark-entered" class="btn-group" style="width:100%">
+          <input class="input" name="user" value="{{ reviewer }}" placeholder="Your name" aria-label="Your name" required style="max-width:180px">
+          <span class="grow"></span>
+          <button class="btn btn-primary">{{ icon("check") }} Entered in Kroll</button>
+        </form>
+      {% endif %}
+      </div>
+      {% if timings %}<div class="muted small timing-line">Handling time: review {{ duration(timings.get("review")) }}{% if timings.get("entry") is not none %} · entry {{ duration(timings.get("entry")) }}{% endif %}</div>{% endif %}
+    </section>
+
+    {# ---- B9 (light): a refill reply that may answer an open request ---- #}
+    {% for m in matches %}
+      <div class="banner info-b">{{ icon("link") }}<div style="flex:1"><b>This may be the reply to follow-up #{{ m.id }}</b>
+        {{ kind_labels[m.kind] }} for the same patient and prescriber, {{ request_status_labels[m.status]|lower }} since {{ local_time(m.faxed_at or m.created_at) }}.
+        <form method="post" action="/requests/{{ m.id }}/mark-answered" class="btn-group" style="margin-top:8px">
+          <input type="hidden" name="answer_document_id" value="{{ doc.id }}"><input type="hidden" name="next" value="/doc/{{ doc.id }}">
+          <input class="input" name="user" value="{{ reviewer }}" placeholder="Your name" required style="width:150px">
+          <button class="btn btn-sm">Yes, mark #{{ m.id }} answered by this fax</button>
+        </form></div></div>
+    {% endfor %}
+
+    {# ---- B6: follow-ups for this fax ---- #}
+    {% if missing or requests %}
     <div class="card">
       <div class="card-head"><h2>Prescriber follow-up</h2>
+        {% set open_req = requests|selectattr("status", "in", ["drafted", "faxed"])|list %}
+        {% if missing and not open_req %}
         <form method="post" action="/doc/{{ doc.id }}/draft-missing-info" class="btn-group">
           <input class="input" name="reviewer" value="{{ reviewer }}" placeholder="Your name" style="width:150px" required>
           <button class="btn btn-primary btn-sm">{{ icon("mail") }} Draft missing-info fax</button>
         </form>
+        {% endif %}
       </div>
-      {% if not drafts %}<div class="card-body muted small">Creates a fax for you to review and send from your own system. This prototype can't send it.</div>{% endif %}
+      {% if not drafts %}<div class="card-body muted small">Creates a fax for you to review and send from your own system, and tracks it in Follow-ups until the clinic answers. This prototype can't send it.</div>{% endif %}
       {% for d in drafts %}
+        {% set req = requests|selectattr("draft_id", "equalto", d.id)|first %}
         <div class="card-body" style="border-top:1px solid var(--border)">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
-            <span class="small muted">Draft #{{ d.id }} · {{ d.created_by }} · {{ d.created_at[:16] }} · <span class="badge plain info">Not sent</span></span>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap">
+            <span class="small muted">Draft #{{ d.id }} · {{ d.created_by }} · {{ local_time(d.created_at) }}
+              {% if req %}· <a href="/requests">Follow-up #{{ req.id }}</a> <span class="badge rq-{{ req.status }}">{{ request_status_labels[req.status] }}</span>{% endif %}</span>
             <button type="button" class="btn btn-sm" data-copy="#draft-{{ d.id }}">Copy text</button>
           </div>
           <pre class="draft" id="draft-{{ d.id }}">{{ d.body }}</pre>
+          {% if req and req.status == "drafted" %}
+          <form method="post" action="/requests/{{ req.id }}/mark-faxed" class="btn-group" style="margin-top:10px">
+            <input type="hidden" name="next" value="/doc/{{ doc.id }}">
+            <input class="input" name="user" value="{{ reviewer }}" placeholder="Your name" required style="width:150px">
+            <button class="btn btn-sm btn-primary">I faxed it</button>
+            <span class="muted small">Starts the reply clock.</span>
+          </form>
+          {% endif %}
         </div>
       {% endfor %}
     </div>
     {% endif %}
 
-    {% if fields %}
+    {# ---- B5: prescriber directory ---- #}
+    {% if dir_info and dir_info.suggest %}
+    <form method="post" action="/directory/add" class="card">
+      <div class="card-head"><div><h2>Add prescriber to directory?</h2>
+        <div class="muted small">Saves the clinic fax for future follow-ups. Nothing is saved unless you click.</div></div></div>
+      <input type="hidden" name="source_doc_id" value="{{ doc.id }}"><input type="hidden" name="next" value="/doc/{{ doc.id }}">
+      <div class="form-grid">
+        {% for c in ("name", "registration_no", "clinic_name", "phone", "fax") %}
+        <label><span>{{ dir_labels[c] }}</span><input class="input" name="{{ c }}" value="{{ dir_info.suggest[c] or '' }}"></label>
+        {% endfor %}
+        <label><span>Your name</span><input class="input" name="user" value="{{ reviewer }}" required></label>
+      </div>
+      <div class="kroll-foot"><span class="grow"></span><button class="btn btn-sm">{{ icon("plus") }} Add to directory</button></div>
+    </form>
+    {% elif dir_info and dir_info.entry %}
+    {% set e = dir_info.entry %}
     <div class="card">
-      <div class="card-head"><h2>Approved values</h2><span class="muted small">Struck-through text is what the AI drafted</span></div>
+      <div class="card-head"><h2>Prescriber in directory</h2><a class="small" href="/directory?q={{ e.name|urlencode }}">Open directory</a></div>
+      <div class="card-body small">
+        <b>{{ e.name }}</b>{% if e.registration_no %} · Reg. {{ e.registration_no }}{% endif %}{% if e.clinic_name %} · {{ e.clinic_name }}{% endif %}<br>
+        Fax <span class="mono">{{ e.fax or "none saved" }}</span> · Phone <span class="mono">{{ e.phone or "none saved" }}</span><br>
+        <span class="muted">Confirmed by {{ e.confirmed_by }} on {{ e.confirmed_at[:10] }}</span>
+        {% if dir_info.mismatches %}
+        <div class="banner warn" style="margin-top:12px">{{ icon("alert") }}<div><b>This fax differs from the directory</b>
+          {% for c, on_page, saved in dir_info.mismatches %}{{ dir_labels[c] }}: page says <span class="mono">{{ on_page }}</span>, directory has <span class="mono">{{ saved }}</span>.{% if not loop.last %}<br>{% endif %}{% endfor %}
+          Check which is right and <a href="/directory?q={{ e.name|urlencode }}">update the directory</a> if needed. Nothing was changed automatically.</div></div>
+        {% endif %}
+      </div>
+    </div>
+    {% endif %}
+    {% endif %}
+
+    {% if fields %}
+    <details class="card" {% if doc.status == "rejected" %}open{% endif %}>
+      <summary class="card-head" style="cursor:pointer"><h2>All values and corrections</h2><span class="muted small">Struck-through text is what the AI drafted</span></summary>
       {% for group_name, names in groups %}
         {% set shown = names|select("in", fields)|list %}
         {% set ns = namespace(any=false) %}
@@ -180,7 +269,7 @@
         </div>
         {% endif %}
       {% endfor %}
-    </div>
+    </details>
     {% endif %}
   {% endif %}
 
@@ -192,12 +281,14 @@
           <div><b>{{ r.actor.replace("user:", "").replace("system:", "System · ") }}</b>
             {{ {"ingest": "received the fax", "extract_draft": "drafted the fields", "edit": "changed", "confirm": "confirmed",
                 "approve": "approved the transcription", "reject": "rejected the fax", "draft_created": "drafted a follow-up fax",
-                "blocked_possible_real_data": "blocked the fax"}.get(r.action, r.action) }}
+                "blocked_possible_real_data": "blocked the fax", "entered_kroll": "entered it in Kroll",
+                "directory_add": "added the prescriber to the directory", "request_opened": "opened",
+                "request_faxed": "faxed", "request_answered": "marked answered", "request_closed_no_reply": "closed without reply"}.get(r.action, r.action) }}
             {% if r.field %}<b>{{ labels.get(r.field, r.field) }}</b>{% endif %}
             {% if r.action == "edit" %}<span class="muted">from “{{ r.before or "empty" }}” to “{{ r.after or "empty" }}”</span>{% endif %}
             {% if r.note and r.action not in ("ingest",) %}<span class="muted">· {{ r.note }}</span>{% endif %}
           </div>
-          <div class="when mono">{{ r.at }} UTC</div>
+          <div class="when mono">{{ local_time(r.at) }}</div>
         </li>
       {% endfor %}
       </ul>

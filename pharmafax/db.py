@@ -57,6 +57,61 @@ CREATE TABLE IF NOT EXISTS audit_log (
     note        TEXT
 );
 
+-- Pharmacy settings (name, fax, the owner's own baseline time per fax, ...).
+CREATE TABLE IF NOT EXISTS settings (
+    key   TEXT PRIMARY KEY,
+    value TEXT
+);
+
+-- How long people spend on each fax. phase: review (open -> approve/reject)
+-- or entry (approved -> "Entered in Kroll"). Rows with ended_at NULL were
+-- abandoned (page closed) and are ignored in totals.
+CREATE TABLE IF NOT EXISTS work_timings (
+    id          INTEGER PRIMARY KEY,
+    document_id INTEGER NOT NULL REFERENCES documents(id),
+    phase       TEXT NOT NULL CHECK (phase IN ('review', 'entry')),
+    user        TEXT,
+    started_at  TEXT NOT NULL,
+    ended_at    TEXT,
+    seconds     INTEGER
+);
+
+-- Prescribers and clinics, added only when a staff member confirms.
+CREATE TABLE IF NOT EXISTS prescribers (
+    id               INTEGER PRIMARY KEY,
+    name             TEXT NOT NULL,
+    registration_no  TEXT,
+    clinic_name      TEXT,
+    phone            TEXT,
+    fax              TEXT,
+    confirmed_by     TEXT NOT NULL,
+    confirmed_at     TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS prescribers_reg ON prescribers(registration_no) WHERE registration_no IS NOT NULL;
+
+-- Follow-ups owed by clinics. Status changes only when a person clicks.
+CREATE TABLE IF NOT EXISTS requests (
+    id                 INTEGER PRIMARY KEY,
+    kind               TEXT NOT NULL CHECK (kind IN ('missing_info', 'refill_request')),
+    document_id        INTEGER REFERENCES documents(id),
+    draft_id           INTEGER REFERENCES drafts(id),
+    prescriber_id      INTEGER REFERENCES prescribers(id),
+    prescriber_name    TEXT,
+    prescriber_fax     TEXT,
+    patient_name       TEXT,
+    drug_name          TEXT,
+    detail             TEXT,
+    status             TEXT NOT NULL DEFAULT 'drafted'
+                       CHECK (status IN ('drafted', 'faxed', 'answered', 'closed_no_reply')),
+    created_by         TEXT NOT NULL,
+    created_at         TEXT NOT NULL,
+    faxed_by           TEXT,
+    faxed_at           TEXT,
+    closed_by          TEXT,
+    closed_at          TEXT,
+    answer_document_id INTEGER REFERENCES documents(id)
+);
+
 CREATE TRIGGER IF NOT EXISTS audit_log_no_update BEFORE UPDATE ON audit_log
 BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS audit_log_no_delete BEFORE DELETE ON audit_log
@@ -71,7 +126,24 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     conn.executescript(SCHEMA)
+    _migrate(conn)
     return conn
+
+
+# Columns added after the first release. CREATE TABLE IF NOT EXISTS doesn't
+# add columns to an existing database, so add them here.
+_ADDED_COLUMNS = {
+    "documents": {"entered_at": "TEXT", "entered_by": "TEXT"},
+}
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    for table, cols in _ADDED_COLUMNS.items():
+        have = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+        for col, kind in cols.items():
+            if col not in have:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {kind}")
+    conn.commit()
 
 
 def audit(conn, actor, action, document_id=None, field=None, before=None, after=None, note=None) -> None:

@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Settings{% endblock %}
+{% block body %}
+<div class="page-head">
+  <div><h1>Settings</h1><p>Your pharmacy's details for drafts and printed sheets, and the baseline used to estimate time saved.</p></div>
+</div>
+<form method="post" action="/settings" class="card narrow">
+  <div class="card-body stack">
+    {% for key, (label, help) in fields.items() %}
+      {% if key == "baseline_seconds" %}<h3 style="margin-top:8px">Measuring time saved</h3>{% endif %}
+      <div class="form-row">
+        <label for="s_{{ key }}">{{ label }}</label>
+        <input class="input" id="s_{{ key }}" name="{{ key }}" value="{{ values[key] }}"
+               {% if key.endswith("_seconds") %}inputmode="numeric" style="max-width:160px"{% endif %}
+               {% if key in ("pharmacy_phone", "pharmacy_fax") %}placeholder="416-555-0100"{% endif %}>
+        {% if help %}<div class="muted small help">{{ help }}</div>{% endif %}
+      </div>
+    {% endfor %}
+    <div class="note">{{ icon("info") }}<span>Changes are recorded in the audit log with your name.</span></div>
+  </div>
+  <div class="kroll-foot">
+    <input class="input" name="user" value="{{ reviewer }}" placeholder="Your name" aria-label="Your name" required style="max-width:200px">
+    <span class="grow"></span>
+    <button class="btn btn-primary">{{ icon("check") }} Save settings</button>
+  </div>
+</form>
+{% endblock %}

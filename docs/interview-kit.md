@@ -64,18 +64,27 @@ screens**. If you can read patient details, move.
 
 **Observation sheet (counts, times and steps only, never content):**
 
-| Time in | Type (as staff say it) | Who | Seconds to entered in Kroll | Interruptions | Problem / rework | Outgoing fax? |
-|---|---|---|---|---|---|---|
-| | | | | | | |
-| | | | | | | |
-| | | | | | | |
-| | | | | | | |
-| | | | | | | |
-| | | | | | | |
-| | | | | | | |
-| | | | | | | |
+| Time in | Type (as staff say it) | Pages / items | Who | Seconds to entered in Kroll | Interruptions | Problem / rework | Outgoing fax? |
+|---|---|---|---|---|---|---|---|
+| | | | | | | | |
+| | | | | | | | |
+| | | | | | | | |
+| | | | | | | | |
+| | | | | | | | |
+| | | | | | | | |
+| | | | | | | | |
+| | | | | | | | |
 
 Types: new script, refill reply, prior auth, clinic notice, junk, other.
+Pages / items: number of pages, and number of drugs on the fax (e.g. "2 / 3").
+
+**Kroll entry steps (order only, never what's on screen):** write down the order
+the technician fills things in (patient → prescriber → drug → sig → ...). The app's
+Kroll panel uses a guessed order; this tells us the real one.
+
+**Baseline for the owner's ROI:** the median of the "Seconds to entered in Kroll"
+column is the number the owner types into Settings → "Your baseline". Every
+time-saved figure in the app is shown against it.
 
 **Quotes heard (about the process, never about patients):**
 
@@ -122,6 +131,13 @@ opinions about the future are cheap.
 - Use the test price agreed as a team. It's illustrative, not final.
 - Real pain: "Yes," or "Yes if it does X." Ask whether they'd sign a simple letter of intent this week.
 - Polite encouragement: "Sounds great, send me info." **Count that as a no.** Reply: "What would need to be true for this to be a yes?"
+
+**Four short logistics questions** (from the product plan; ask whichever you haven't
+seen answered during the observation):
+- "Do faxes come out on paper or on a screen? Which fax service or machine?"
+- "When you ask a clinic for a refill, where does that fax come from: Kroll, or by hand?"
+- "How often does one fax have several pages or several drugs?"
+- "What would you need to see before faxes go to a cloud service? Who would have to sign off?"
 
 **Expanded-scope follow-up** (only if time allows and they bring it up): "How do
 you handle documentation and billing for minor ailment assessments today? Where
@@ -243,6 +259,6 @@ One row per visit. Business details only, no patient information.
 
 | Date | Pharmacy | Owner | Rx/day | Software | Faxes/day | Q2: shutdown impact | Q4: already paid to fix? | Q5 answer | Next step |
 |---|---|---|---|---|---|---|---|---|---|
-| | | | | | | | | | |
-| | | | | | | | | | |
-| | | | | | | | | | |
+| | | | | | | | | | | |
+| | | | | | | | | | | |
+| | | | | | | | | | | |

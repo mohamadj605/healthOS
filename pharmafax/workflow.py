@@ -9,10 +9,13 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
+from datetime import timedelta
 from pathlib import Path
 
-from . import config
+from . import config, directory, followups, timing
+from .clock import now, stamp
 from .db import audit
+from .settings import get_settings
 from .schema import DOCUMENT_TYPES, ENUM_FIELDS, FIELD_NAMES, FIELDS, REQUIRED_FIELDS, real_data_warnings
 
 
@@ -32,7 +35,9 @@ def ingest_synthetic(conn: sqlite3.Connection, folder: Path | None = None) -> di
     manifest_path = folder / "manifest.json"
     if not manifest_path.exists():
         raise WorkflowError("No synthetic manifest found. Run: python -m pharmafax.synthetic")
-    manifest = json.loads(manifest_path.read_text())["files"]
+    full_manifest = json.loads(manifest_path.read_text())
+    manifest = full_manifest["files"]
+    minutes_ago = full_manifest.get("received_minutes_ago", {})
     added, refused = [], []
     for path in sorted(folder.glob("*.png")):
         expected = manifest.get(path.name)
@@ -44,7 +49,8 @@ def ingest_synthetic(conn: sqlite3.Connection, folder: Path | None = None) -> di
             refused.append((path.name, "file changed since it was generated"))
             continue
         cur = conn.execute(
-            "INSERT OR IGNORE INTO documents (filename, sha256) VALUES (?, ?)", (path.name, digest)
+            "INSERT OR IGNORE INTO documents (filename, sha256, received_at) VALUES (?, ?, ?)",
+            (path.name, digest, stamp(now() - timedelta(minutes=minutes_ago.get(path.name, 0)))),
         )
         if cur.rowcount:
             added.append(path.name)
@@ -182,6 +188,7 @@ def approve(
         (document_type, ("Incomplete: " + ", ".join(missing)) if missing else None, doc_id),
     )
     audit(conn, actor, "approve", doc_id, note=f"missing: {', '.join(missing)}" if missing else None)
+    timing.finish(conn, doc_id, "review", reviewer)
     conn.commit()
 
 
@@ -194,14 +201,33 @@ def reject(conn, doc_id: int, reviewer: str, reason: str) -> None:
         raise WorkflowError(f"document {doc_id} is {doc['status']}, not awaiting review")
     conn.execute("UPDATE documents SET status='rejected', status_note=? WHERE id=?", (reason, doc_id))
     audit(conn, f"user:{reviewer}", "reject", doc_id, note=reason)
+    timing.finish(conn, doc_id, "review", reviewer)
+    conn.commit()
+
+
+def mark_entered(conn, doc_id: int, user: str) -> None:
+    """A person says they've typed this approved fax into Kroll."""
+    user = (user or "").strip()
+    if not user:
+        raise WorkflowError("Enter your name before marking it entered.")
+    doc = get_document(conn, doc_id)
+    if doc["status"] != "approved":
+        raise WorkflowError("Only approved faxes can be entered in Kroll.")
+    if doc["entered_at"]:
+        raise WorkflowError(f"Already marked entered by {doc['entered_by']}.")
+    conn.execute("UPDATE documents SET entered_at=?, entered_by=? WHERE id=?", (stamp(), user, doc_id))
+    timing.finish(conn, doc_id, "entry", user)
+    audit(conn, f"user:{user}", "entered_kroll", doc_id)
     conn.commit()
 
 
 def draft_missing_info_fax(conn, doc_id: int, reviewer: str) -> int:
-    """Create a template-based draft asking the prescriber for missing items.
+    """Create a template-based draft asking the prescriber for missing items,
+    and open a follow-up so it is tracked until the clinic answers.
 
-    The draft is stored for a human to read and send through their own fax
-    system. This prototype cannot send it.
+    The fax number comes from the page, or from the directory if the page has
+    none. The draft is stored for a person to read and send through their own
+    fax system. This prototype cannot send it.
     """
     reviewer = (reviewer or "").strip()
     if not reviewer:
@@ -213,15 +239,33 @@ def draft_missing_info_fax(conn, doc_id: int, reviewer: str) -> int:
     missing = missing_required(final, doc["document_type"])
     if not missing:
         raise WorkflowError("Nothing is missing on this document.")
+    if any(r["status"] in followups.OPEN for r in followups.for_document(conn, doc_id) if r["kind"] == "missing_info"):
+        raise WorkflowError("A follow-up for this fax is already open. See Follow-ups.")
+
+    entry = directory.find(conn, final.get("prescriber_registration_no"), final.get("prescriber_name"))
+    fax, fax_note = final.get("prescriber_fax"), "from the fax"
+    if not fax and entry is not None and entry["fax"]:
+        fax = entry["fax"]
+        fax_note = f"from directory, confirmed by {entry['confirmed_by']} on {entry['confirmed_at'][:10]}"
+    clinic = final.get("clinic_name") or (entry["clinic_name"] if entry is not None else None)
+
+    s = get_settings(conn)
+    letterhead = " | ".join(x for x in (
+        s["pharmacy_name"] or "(pharmacy name: set in Settings)",
+        f"Tel {s['pharmacy_phone']}" if s["pharmacy_phone"] else "",
+        f"Fax {s['pharmacy_fax']}" if s["pharmacy_fax"] else "",
+    ) if x)
     items = "\n".join(f"  [ ] {FIELDS[n]}" for n in missing)
     body = (
+        f"FROM: {letterhead}\n"
         f"TO: {final.get('prescriber_name') or 'Prescriber'}"
-        f"  {final.get('clinic_name') or ''}  FAX: {final.get('prescriber_fax') or '(enter fax)'}\n"
+        f"  {clinic or ''}  FAX: {fax or '(enter fax)'}\n"
         f"RE: Prescription for {final.get('patient_name') or '(patient)'}"
         f" - {final.get('drug_name') or '(medication)'}"
         f"{' dated ' + final['date_written'] if final.get('date_written') else ''}\n\n"
         "We received the above prescription but cannot process it until the following "
-        "information is provided. Please complete and fax back:\n\n"
+        "information is provided. Please complete and fax back"
+        f"{' to ' + s['pharmacy_fax'] if s['pharmacy_fax'] else ''}:\n\n"
         f"{items}\n\n"
         "Thank you.\n"
         f"Prepared by: {reviewer} (pharmacy staff) - review before sending\n"
@@ -230,6 +274,11 @@ def draft_missing_info_fax(conn, doc_id: int, reviewer: str) -> int:
         "INSERT INTO drafts (document_id, kind, body, created_by) VALUES (?, 'missing_info_fax', ?, ?)",
         (doc_id, body, reviewer),
     )
-    audit(conn, f"user:{reviewer}", "draft_created", doc_id, note=f"draft {cur.lastrowid}")
+    draft_id = cur.lastrowid
+    audit(conn, f"user:{reviewer}", "draft_created", doc_id, note=f"draft {draft_id}; fax number {fax_note}" if fax else f"draft {draft_id}; no fax number")
+    followups.open_missing_info(
+        conn, doc_id, draft_id, reviewer, final, [FIELDS[n] for n in missing], fax,
+        entry["id"] if entry is not None else None,
+    )
     conn.commit()
-    return cur.lastrowid
+    return draft_id

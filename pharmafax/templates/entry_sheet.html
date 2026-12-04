@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Entry sheet · fax #{{ doc.id }}</title>
+<style>
+  body { font: 13px/1.45 ui-sans-serif, system-ui, "Segoe UI", Arial, sans-serif; color: #111; margin: 0; padding: 28px 36px; max-width: 760px; }
+  .synthetic { border: 2px solid #b54708; color: #7a2e0e; padding: 6px 10px; font-weight: 700; text-align: center; margin-bottom: 18px; letter-spacing: .02em; }
+  header { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #111; padding-bottom: 8px; margin-bottom: 14px; }
+  h1 { font-size: 18px; margin: 0; }
+  .meta { font-size: 12px; color: #444; text-align: right; }
+  table { width: 100%; border-collapse: collapse; }
+  td { padding: 7px 8px; border-bottom: 1px solid #ccc; vertical-align: top; }
+  td.n { width: 24px; color: #777; }
+  td.l { width: 210px; color: #444; }
+  td.v { font: 600 15px ui-monospace, Consolas, monospace; }
+  td.v.empty { color: #999; font-weight: 400; font-style: italic; font-family: inherit; font-size: 13px; }
+  .box { display: inline-block; width: 14px; height: 14px; border: 1.5px solid #111; vertical-align: -2px; margin-right: 6px; }
+  footer { margin-top: 18px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px 24px; font-size: 12.5px; }
+  .note { margin-top: 18px; font-size: 11.5px; color: #555; }
+  .toolbar { margin-bottom: 16px; }
+  .toolbar button { font: inherit; padding: 6px 12px; cursor: pointer; }
+  @media print { .toolbar { display: none; } body { padding: 0; } }
+</style>
+</head>
+<body>
+<div class="toolbar"><button onclick="window.print()">Print</button> <a href="/doc/{{ doc.id }}">Back to the fax</a></div>
+<div class="synthetic">SYNTHETIC TEST DATA - NOT A REAL PATIENT</div>
+<header>
+  <div>
+    <h1>{{ settings.pharmacy_name or "Pharmacy name not set" }}</h1>
+    <div>{% if settings.pharmacy_phone %}Tel {{ settings.pharmacy_phone }}{% endif %}{% if settings.pharmacy_fax %} · Fax {{ settings.pharmacy_fax }}{% endif %}</div>
+  </div>
+  <div class="meta">Kroll entry sheet · fax #{{ doc.id }}<br>{{ type_labels.get(doc.document_type, "") }} · received {{ local_time(doc.received_at) }}</div>
+</header>
+<table>
+{% for name, label, value in kroll %}
+  <tr><td class="n">{{ loop.index }}</td><td class="l">{{ label }}</td><td class="v {% if not value %}empty{% endif %}">{{ value or "Not on page" }}</td></tr>
+{% endfor %}
+</table>
+<footer>
+  <div>Transcription approved by: <b>{{ approver.actor.replace("user:", "") if approver else "" }}</b><br>{{ local_time(approver.at) if approver else "" }}</div>
+  <div>{% if doc.entered_at %}Entered in Kroll by <b>{{ doc.entered_by }}</b> · {{ local_time(doc.entered_at) }}{% else %}<span class="box"></span>Entered in Kroll by: ____________________{% endif %}</div>
+  {% if doc.status_note %}<div style="grid-column:1/-1"><b>Note:</b> {{ doc.status_note }}</div>{% endif %}
+</footer>
+<p class="note">Approval confirms the fields match the faxed page. Whether to fill the prescription is the pharmacist's decision. Printed {{ now.astimezone().strftime("%Y-%m-%d %H:%M") }}.</p>
+</body>
+</html>

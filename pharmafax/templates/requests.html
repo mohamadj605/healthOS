@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Follow-ups{% endblock %}
+{% block body %}
+<div class="page-head">
+  <div><h1>Follow-ups</h1>
+    <p>Everything a clinic still owes you, oldest first. Status only changes when someone clicks. Nothing is sent from here.</p></div>
+  <div class="tabs">
+    <a class="tab {% if show == 'open' %}active{% endif %}" href="/requests">Open <span class="n">{{ nav_followups.open }}</span></a>
+    <a class="tab {% if show == 'all' %}active{% endif %}" href="/requests?show=all">All</a>
+  </div>
+</div>
+
+{% if nav_followups.overdue %}
+<div class="banner warn" style="margin-bottom:16px">{{ icon("alert") }}<div><b>{{ nav_followups.overdue }} follow-up{{ "s" if nav_followups.overdue != 1 }} over {{ overdue_days }} days without a reply</b>
+  Consider phoning the clinic, or re-faxing and noting it.</div></div>
+{% endif %}
+
+<div class="card">
+  {% if not rows %}
+    <div class="empty">
+      <div class="art">{{ icon("mail") }}</div>
+      <h2>{% if show == "open" %}No open follow-ups{% else %}No follow-ups yet{% endif %}</h2>
+      <p>Drafting a missing-info fax from an approved fax adds it here. Refill requests you fax from Kroll can be logged below.</p>
+    </div>
+  {% else %}
+  <table class="table">
+    <thead><tr><th>#</th><th>Kind</th><th>Patient · drug</th><th>Prescriber</th><th>Status</th><th>Waiting</th><th style="min-width:300px">Action</th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      {% set late = is_overdue(r) %}
+      <tr class="{% if late %}overdue{% endif %}">
+        <td class="num muted">{{ r.id }}</td>
+        <td><span class="badge plain type">{{ kind_labels[r.kind] }}</span>
+            {% if r.document_id %}<div class="small"><a href="/doc/{{ r.document_id }}">Fax #{{ r.document_id }}</a></div>{% endif %}</td>
+        <td><b>{{ r.patient_name or "—" }}</b><div class="small muted">{{ r.drug_name or "" }}</div>
+            {% if r.detail %}<div class="small">{{ r.detail }}</div>{% endif %}</td>
+        <td>{{ r.prescriber_name or "—" }}<div class="small muted mono">{% if r.prescriber_fax %}Fax {{ r.prescriber_fax }}{% else %}No fax number{% endif %}</div></td>
+        <td><span class="badge rq-{{ r.status }}">{{ request_status_labels[r.status] }}</span>
+            <div class="small muted">{% if r.status in ("answered", "closed_no_reply") %}{{ r.closed_by }} · {{ local_time(r.closed_at) }}{% if r.answer_document_id %} · <a href="/doc/{{ r.answer_document_id }}">fax #{{ r.answer_document_id }}</a>{% endif %}
+              {% elif r.faxed_at %}Faxed by {{ r.faxed_by }} · {{ local_time(r.faxed_at) }}{% else %}Drafted by {{ r.created_by }}{% endif %}</div></td>
+        <td class="num">{% if r.status in ("drafted", "faxed") %}<span class="age {% if late %}late{% endif %}">{{ age(waiting_since(r)) }}</span>{% else %}<span class="muted">&mdash;</span>{% endif %}</td>
+        <td>
+          {% if r.status == "drafted" %}
+            <form method="post" action="/requests/{{ r.id }}/mark-faxed" class="btn-group">
+              <input class="input" name="user" value="{{ reviewer }}" placeholder="Your name" required style="width:120px">
+              <button class="btn btn-sm btn-primary">I faxed it</button>
+            </form>
+          {% elif r.status == "faxed" %}
+            <form method="post" action="/requests/{{ r.id }}/mark-answered" class="btn-group" style="flex-wrap:wrap">
+              <input class="input" name="user" value="{{ reviewer }}" placeholder="Your name" required style="width:120px">
+              <input class="input" name="answer_document_id" placeholder="Reply fax #" style="width:100px" inputmode="numeric" title="Optional: the inbox number of the clinic's reply">
+              <button class="btn btn-sm">Answered</button>
+              <button class="btn btn-sm btn-ghost" formaction="/requests/{{ r.id }}/close" title="Close without a reply">Close, no reply</button>
+            </form>
+          {% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</div>
+
+<details class="card" style="margin-top:16px">
+  <summary class="card-head" style="cursor:pointer"><h2>{{ icon("plus", 16) }} Log a refill request you faxed</h2><span class="muted small">For requests sent from Kroll or by hand, so the reply is tracked here</span></summary>
+  <form method="post" action="/requests/log-refill">
+    <div class="form-grid">
+      <label><span>Patient name</span><input class="input" name="patient_name" required></label>
+      <label><span>Drug (as on the label)</span><input class="input" name="drug_name" required></label>
+      <label><span>Prescriber from directory</span>
+        <select class="input" name="prescriber_id"><option value="">Not in directory, type below</option>
+          {% for p in prescribers %}<option value="{{ p.id }}">{{ p.name }}{% if p.clinic_name %} · {{ p.clinic_name }}{% endif %}</option>{% endfor %}
+        </select></label>
+      <label><span>…or prescriber name</span><input class="input" name="prescriber_name"></label>
+      <label><span>Prescriber fax</span><input class="input" name="prescriber_fax" placeholder="416-555-0100"></label>
+      <label><span>Note (optional)</span><input class="input" name="detail"></label>
+      <label><span>Your name</span><input class="input" name="user" value="{{ reviewer }}" required></label>
+    </div>
+    <div class="kroll-foot"><span class="muted small">Logged as already faxed: the reply clock starts now.</span><span class="grow"></span><button class="btn btn-primary btn-sm">Log request</button></div>
+  </form>
+</details>
+{% endblock %}

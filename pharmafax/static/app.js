@@ -26,7 +26,7 @@
       const q = (search?.value || "").trim().toLowerCase();
       let shown = 0;
       rows.forEach((r) => {
-        const okStatus = filter === "all" || r.dataset.status === filter ||
+        const okStatus = filter === "all" || r.dataset.status === filter || (filter === "to_enter" && r.dataset.stage === "to_enter") ||
           (filter === "closed" && (r.dataset.status === "rejected" || r.dataset.status === "blocked"));
         const okText = !q || r.dataset.search.includes(q);
         r.hidden = !(okStatus && okText);
@@ -157,6 +157,23 @@
     const text = $(b.dataset.copy)?.textContent || "";
     try { await navigator.clipboard.writeText(text); b.textContent = "Copied"; setTimeout(() => (b.textContent = "Copy text"), 1500); } catch (_) {}
   }));
+
+  // ---- Kroll entry panel: copy a value with its button or number key ----
+  const copyRow = async (btn) => {
+    const text = ($(btn.dataset.copyValue)?.textContent || "").trim();
+    try { await navigator.clipboard.writeText(text); } catch (_) { return; }
+    const row = btn.closest(".kroll-row");
+    $$(".kroll-row.copied").forEach((r) => r.classList.remove("copied"));
+    row?.classList.add("copied");
+  };
+  $$("[data-copy-value]").forEach((b) => b.addEventListener("click", () => copyRow(b)));
+  if ($("#kroll-panel")) {
+    document.addEventListener("keydown", (e) => {
+      if (typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
+      const btn = $(`[data-key="${e.key}"]`);
+      if (btn) { e.preventDefault(); copyRow(btn); }
+    });
+  }
 
   // ---- Queue navigation: J / K ----
   document.addEventListener("keydown", (e) => {

@@ -326,7 +326,9 @@ def generate(n: int = 60, seed: int = 42, out_dir: Path | None = None) -> Path:
     out_dir = out_dir or synthetic_dir()
     (out_dir / "answers").mkdir(parents=True, exist_ok=True)
     rng = random.Random(seed)
-    manifest = {"seed": seed, "files": {}}
+    # How long ago each fax "arrived", so the inbox has realistic queue ages.
+    manifest = {"seed": seed, "files": {}, "received_minutes_ago": {}}
+    arrival_rng = random.Random(seed + 1)  # separate stream so fax content doesn't change
     makers, weights = zip(*GENERATORS)
     for i in range(1, n + 1):
         maker = rng.choices(makers, weights=weights)[0]
@@ -335,6 +337,8 @@ def generate(n: int = 60, seed: int = 42, out_dir: Path | None = None) -> Path:
         path = out_dir / name
         img.save(path, optimize=True)
         manifest["files"][name] = hashlib.sha256(path.read_bytes()).hexdigest()
+        # Spread across roughly the last 5 hours, oldest first.
+        manifest["received_minutes_ago"][name] = max(1, int((n - i) * 300 / n) + arrival_rng.randint(0, 4))
         (out_dir / "answers" / f"fax_{i:03d}.json").write_text(json.dumps(answer, indent=2))
     (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=2))
     return out_dir

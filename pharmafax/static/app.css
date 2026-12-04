@@ -267,3 +267,71 @@ dialog .foot { display: flex; justify-content: flex-end; gap: 8px; padding: 0 18
   .nav { flex-direction: row; } .nav-label, .sidebar-foot { display: none; }
   .page { padding: 18px; }
 }
+
+/* ---------- Pilot v1 additions ---------- */
+.nav a .nav-count { margin-left: auto; background: rgba(255,255,255,.12); color: #fff; font-size: 11.5px; padding: 0 7px; border-radius: 10px; line-height: 18px; }
+.nav a .nav-count.warn { background: #f79009; color: #1d1203; }
+.text-warn { color: var(--amber); font-weight: 500; }
+.text-bad { color: var(--red); font-weight: 600; }
+.grow { flex: 1; }
+
+.age { display: inline-block; font-size: 12.5px; padding: 1px 8px; border-radius: 999px; background: var(--slate-bg); color: var(--text-2); font-variant-numeric: tabular-nums; }
+.age.old { background: var(--amber-bg); color: var(--amber); font-weight: 600; }
+.age.late { background: var(--red-bg); color: var(--red); font-weight: 600; }
+.table tr.overdue td { background: #fffbfa; }
+.table tr.overdue td:first-child { box-shadow: inset 3px 0 0 var(--red); }
+.table.compact td { padding: 7px 0; font-size: 13.5px; }
+.table.compact td.num { text-align: right; }
+
+.badge.rq-drafted { background: var(--slate-bg); color: var(--text-2); border-color: var(--border); }
+.badge.rq-faxed { background: var(--blue-bg); color: var(--blue); border-color: var(--blue-border); }
+.badge.rq-answered { background: var(--green-bg); color: var(--green); border-color: var(--green-border); }
+.badge.rq-closed_no_reply { background: var(--slate-bg); color: var(--text-3); border-color: var(--border); }
+.banner.info-b { background: var(--blue-bg); border-color: var(--blue-border); color: #0b3a82; }
+
+/* Kroll entry panel */
+.kroll { border-color: var(--brand-100); box-shadow: 0 0 0 3px var(--brand-50); }
+.kroll-rows { list-style: none; margin: 0; padding: 4px 0; }
+.kroll-row { display: grid; grid-template-columns: 22px 150px minmax(0, 1fr) 32px; gap: 10px; align-items: center; padding: 6px 12px 6px 18px; }
+.kroll-row + .kroll-row { border-top: 1px dashed var(--border); }
+.kroll-row:hover { background: var(--surface-2); }
+.k-idx { font: 600 11px var(--mono); color: var(--text-3); border: 1px solid var(--border); border-radius: 4px; text-align: center; line-height: 18px; }
+.k-idx:empty { border: 0; }
+.k-label { font-size: 12.5px; color: var(--text-2); }
+.k-value { font-size: 15px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+.kroll-row.is-empty .k-value { color: var(--text-3); font: italic 13px var(--font); }
+.kroll-row.copied { background: var(--green-bg); }
+.kroll-row.copied .k-copy { color: var(--green); }
+.kroll-foot { display: flex; gap: 10px; align-items: center; padding: 12px 18px; border-top: 1px solid var(--border); background: var(--surface-2); border-radius: 0 0 var(--radius) var(--radius); flex-wrap: wrap; }
+.kroll-foot .entered { display: inline-flex; gap: 8px; align-items: center; color: var(--green); font-size: 13.5px; }
+.kroll-foot .entered svg { width: 18px; height: 18px; }
+.timing-line { padding: 8px 18px 12px; }
+
+.form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px 14px; padding: 16px 18px; }
+.form-grid label span { display: block; font-size: 12.5px; font-weight: 500; color: var(--text-2); margin-bottom: 5px; }
+.card.narrow { max-width: 720px; }
+.stack { display: flex; flex-direction: column; gap: 14px; }
+.help { margin-top: 5px; max-width: 560px; }
+.tabs a.tab { text-decoration: none; }
+
+/* Owner report */
+.report { padding: 0 0 8px; }
+.report-head { padding: 20px 24px 6px; }
+.report-head h2 { font-size: 20px; }
+.report section { padding: 10px 24px; }
+.report h3 { margin: 12px 0 4px; }
+.report-kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; margin: 12px 24px; border: 1px solid var(--border); border-radius: var(--radius); }
+.report-kpis > div { padding: 14px 16px; }
+.report-kpis > div + div { border-left: 1px solid var(--border); }
+.report-kpis .v { font-size: 24px; font-weight: 650; }
+.report-kpis .l { font-size: 12.5px; color: var(--text-3); }
+.report-cols { display: grid; grid-template-columns: 1fr 1fr; }
+.report-foot { padding: 4px 24px 12px; }
+
+@media print {
+  .sidebar, .envbar, .no-print, .toasts { display: none !important; }
+  .shell { display: block; }
+  .page { padding: 0; }
+  .card { box-shadow: none; border: 0; }
+}
+.table td.num, .table .mono, .age, .flag-count, .badge { white-space: nowrap; }

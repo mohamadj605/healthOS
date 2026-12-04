@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Prescriber directory{% endblock %}
+{% block body %}
+<div class="page-head">
+  <div><h1>Prescriber directory</h1>
+    <p>Clinic fax numbers your team has confirmed. Follow-up drafts fill the fax number from here when the page has none.</p></div>
+  <form method="get" action="/directory" class="search">{{ icon("search") }}
+    <input class="input" type="search" name="q" value="{{ q }}" placeholder="Search name, reg. no., clinic, fax" aria-label="Search directory">
+  </form>
+</div>
+
+<div class="card">
+  {% if not rows %}
+    <div class="empty">
+      <div class="art">{{ icon("book") }}</div>
+      <h2>{% if q %}No match for “{{ q }}”{% else %}No prescribers yet{% endif %}</h2>
+      <p>After you approve a fax, the app offers to add its prescriber here. You can also add one below.</p>
+    </div>
+  {% else %}
+  <table class="table">
+    <thead><tr>{% for c in cols %}<th>{{ dir_labels[c] }}</th>{% endfor %}<th>Confirmed</th><th></th></tr></thead>
+    <tbody>
+    {% for r in rows %}
+      {% if edit == r.id %}
+      <tr class="editing"><td colspan="{{ cols|length + 2 }}">
+        <form method="post" action="/directory/{{ r.id }}/edit">
+          <div class="form-grid" style="padding:0">
+            {% for c in cols %}<label><span>{{ dir_labels[c] }}</span><input class="input" name="{{ c }}" value="{{ r[c] or '' }}" {% if c == 'name' %}required{% endif %}></label>{% endfor %}
+            <label><span>Your name</span><input class="input" name="user" value="{{ reviewer }}" required></label>
+          </div>
+          <div class="btn-group" style="margin-top:10px"><button class="btn btn-primary btn-sm">Save</button><a class="btn btn-sm" href="/directory">Cancel</a></div>
+        </form>
+      </td></tr>
+      {% else %}
+      <tr>
+        <td><b>{{ r.name }}</b></td>
+        <td class="mono">{{ r.registration_no or "" }}</td>
+        <td>{{ r.clinic_name or "" }}</td>
+        <td class="mono">{{ r.phone or "" }}</td>
+        <td class="mono">{{ r.fax or "" }}</td>
+        <td class="small muted">{{ r.confirmed_by }}<br>{{ r.confirmed_at[:10] }}</td>
+        <td><a class="btn btn-sm btn-ghost" href="/directory?edit={{ r.id }}{% if q %}&q={{ q|urlencode }}{% endif %}">{{ icon("edit") }} Edit</a></td>
+      </tr>
+      {% endif %}
+    {% endfor %}
+    </tbody>
+  </table>
+  {% endif %}
+</div>
+
+<details class="card" style="margin-top:16px" {% if not rows and not q %}open{% endif %}>
+  <summary class="card-head" style="cursor:pointer"><h2>Add a prescriber</h2><span class="muted small">Phone and fax must be fictional 555-01## numbers in this demo</span></summary>
+  <form method="post" action="/directory/add">
+    <input type="hidden" name="next" value="/directory">
+    <div class="form-grid">
+      {% for c in cols %}<label><span>{{ dir_labels[c] }}</span><input class="input" name="{{ c }}" {% if c == 'name' %}required{% endif %}></label>{% endfor %}
+      <label><span>Your name</span><input class="input" name="user" value="{{ reviewer }}" required></label>
+    </div>
+    <div class="kroll-foot"><span class="grow"></span><button class="btn btn-primary btn-sm">{{ icon("plus") }} Add</button></div>
+  </form>
+</details>
+{% endblock %}
