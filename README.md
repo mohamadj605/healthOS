@@ -104,7 +104,9 @@ touches real faxes:
 - [ ] Cloud fax provider that stores data in Canada
 - [x] Named accounts with roles, hashed passwords, session expiry and sign-in lockout (done in the prototype)
 - [ ] Sign-in hardened for hosting: HTTPS only (Secure cookies), MFA for owners, password policy agreed with the pharmacy
-- [ ] Demo mode off: reset to an empty install and remove the demo accounts
+- [ ] Demo mode off: install with `python -m pharmafax.demo --empty` (never from a demo database, whose history is backdated and illustrative)
+- [ ] CSRF tokens on every form (SameSite=Strict covers the local demo only)
+- [ ] Database backups encrypted, with a retention limit (resets currently keep plain copies in `data/backups`)
 - [ ] Retention and deletion policy implemented, covering printed Kroll entry sheets (they hold patient data on paper: shred after entry)
 - [ ] Copy-to-clipboard reviewed with the pharmacy: values copied for Kroll stay on the pharmacy's own computer
 - [ ] Free-text boxes (reject reasons, directory names, notes) checked for patient data in the privacy impact assessment

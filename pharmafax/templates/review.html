@@ -131,20 +131,46 @@
   {% else %}
     {% if doc.status == "rejected" %}
       <div class="banner bad">{{ icon("x-circle") }}<div><b>Rejected</b>{{ doc.status_note }}</div></div>
-    {% elif missing %}
+    {% elif missing and hold.state != "reply_received" %}
       <div class="banner warn">{{ icon("alert") }}<div><b>Approved, but incomplete</b>
         Missing: {% for n in missing %}{{ short_labels[n] }}{% if not loop.last %}, {% endif %}{% endfor %}. Ask the prescriber before processing.</div></div>
-    {% else %}
+    {% elif not missing %}
       <div class="banner ok">{{ icon("check-circle") }}<div><b>Approved and complete</b>The transcription was checked by a person and is ready to enter in the pharmacy system.</div></div>
     {% endif %}
 
     {% if hold.state == "reply_received" %}
-    <div class="banner info-b">{{ icon("mail") }}<div style="flex:1"><b>The prescriber replied</b>
-      Follow-up #{{ hold.request.id }} was marked answered by {{ hold.request.closed_by }} on {{ local_time(hold.request.closed_at) }}{% if hold.request.answer_document_id %} (<a href="/doc/{{ hold.request.answer_document_id }}">fax #{{ hold.request.answer_document_id }}</a>){% endif %}.
-      Add the missing details to the prescription in Kroll, then record it here.
-      <form method="post" action="/doc/{{ doc.id }}/hold-resolved" style="margin-top:8px">
-        <button class="btn btn-primary btn-sm">{{ icon("check") }} Kroll updated with the missing details</button>
-      </form></div></div>
+    {% set rq = hold.request %}
+    <form method="post" action="/doc/{{ doc.id }}/hold-resolved" class="card reply-card">
+      <div class="card-head"><div><h2>{{ icon("mail", 16) }} The prescriber replied</h2>
+        <div class="muted small">Follow-up #{{ rq.id }} marked answered by {{ rq.closed_by }} · {{ local_time(rq.closed_at) }}{% if rq.answer_document_id %} · reply <a href="/doc/{{ rq.answer_document_id }}">fax #{{ rq.answer_document_id }}</a>{% endif %}</div></div></div>
+      <div class="card-body stack">
+        <p class="small" style="margin:0">Record the missing details here, add them to the prescription in Kroll, then save.
+          {% if reply_vals %}Values below are prefilled from the approved reply fax: check them against it.{% endif %}</p>
+        {% for n in missing %}
+        <div class="form-row"><label for="r_{{ n }}">{{ short_labels[n] }}</label>
+          {% if n in enums %}
+          <select class="input" id="r_{{ n }}" name="value__{{ n }}" required>
+            <option value="">Choose…</option>
+            {% for opt in enums[n] %}<option value="{{ opt }}" {% if reply_vals.get(n) == opt %}selected{% endif %}>{{ opt|capitalize }}</option>{% endfor %}
+          </select>
+          {% else %}
+          <div class="btn-group" style="width:100%"><input class="input mono" id="r_{{ n }}" name="value__{{ n }}" value="{{ reply_vals.get(n, '') }}" required autocomplete="off">
+            <button type="button" class="btn btn-ghost btn-icon" data-copy-input="#r_{{ n }}" title="Copy">{{ icon("copy") }}</button></div>
+          {% endif %}
+        </div>
+        {% endfor %}
+        <fieldset class="source">
+          <legend class="small"><b>Where did the details come from?</b></legend>
+          <label class="radio"><input type="radio" name="source" value="fax" {% if rq.answer_document_id %}checked{% else %}disabled{% endif %}>
+            <span>Reply fax{% if rq.answer_document_id %} #{{ rq.answer_document_id }} (must be approved){% else %} (none linked in Follow-ups){% endif %}</span></label>
+          <label class="radio"><input type="radio" name="source" value="phone" {% if not rq.answer_document_id %}checked{% endif %}>
+            <span>Confirmed by phone with the clinic</span></label>
+          <input class="input" name="phone_note" placeholder="Who confirmed, and when (e.g. clinic nurse, 10:40)">
+        </fieldset>
+      </div>
+      <div class="kroll-foot"><span class="muted small">Saved as checked values and logged with your name.</span><span class="grow"></span>
+        <button class="btn btn-primary">{{ icon("check") }} Saved, and Kroll updated</button></div>
+    </form>
     {% elif hold.state == "resolved" %}
     <div class="banner ok">{{ icon("check-circle") }}<div><b>Hold resolved</b>Missing details added in Kroll by {{ doc.hold_resolved_by }} · {{ local_time(doc.hold_resolved_at) }}.</div></div>
     {% endif %}
@@ -164,7 +190,7 @@
         <li class="kroll-row {% if not value %}is-empty{% endif %}{% if name in missing %} is-missing{% endif %}">
           <span class="k-idx">{{ key or "" }}</span>
           <span class="k-label">{{ label }}</span>
-          <span class="k-value mono" id="k-{{ name }}">{% if value %}{{ value }}{% elif name in missing %}Missing: ask prescriber{% else %}Not on page{% endif %}</span>
+          <span class="k-value mono" id="k-{{ name }}">{% if value %}{{ value }}{% elif name in missing and hold.state == "reply_received" %}Reply received: record it above{% elif name in missing %}Missing: ask prescriber{% else %}Not on page{% endif %}</span>
           {% if value %}<button type="button" class="btn btn-ghost btn-icon k-copy" data-copy-value="#k-{{ name }}" {% if key %}data-key="{{ key }}"{% endif %} title="Copy{% if key %} ({{ key }}){% endif %}" aria-label="Copy {{ label }}">{{ icon("copy") }}</button>{% else %}<span></span>{% endif %}
         </li>
       {% endfor %}

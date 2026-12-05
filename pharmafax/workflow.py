@@ -253,11 +253,25 @@ def hold_state(conn, doc) -> dict:
     return {"state": "waiting"}
 
 
-def resolve_hold(conn, doc_id: int, user: str) -> None:
-    """The prescriber's missing details arrived and Kroll has been updated.
+def reply_values(conn, doc, state: dict) -> dict:
+    """Values for the missing fields as approved on the clinic's reply fax, if any."""
+    req = state.get("request")
+    if not req or not req["answer_document_id"]:
+        return {}
+    reply = conn.execute("SELECT * FROM documents WHERE id=?", (req["answer_document_id"],)).fetchone()
+    if reply is None or reply["status"] != "approved":
+        return {}
+    return {n: r["final_value"] for n, r in get_fields(conn, reply["id"]).items() if r["final_value"]}
 
-    Only possible once a missing-info follow-up for this fax is marked
-    answered, so the reply is always on record first.
+
+def resolve_hold(conn, doc_id: int, user: str, values: dict[str, str | None], source: str,
+                 phone_note: str = "") -> None:
+    """Record the missing details the prescriber sent, and that Kroll was updated.
+
+    The missing values pass through a person here, like any other field: they
+    are typed (or prefilled from the *approved* reply fax), validated, saved as
+    the fax's final values and audited as edits. The source must be an
+    approved reply fax or an explicit phone confirmation with a note.
     """
     user = (user or "").strip()
     if not user:
@@ -269,13 +283,47 @@ def resolve_hold(conn, doc_id: int, user: str) -> None:
     if st["state"] != "reply_received":
         raise WorkflowError("Mark the prescriber's reply as received in Follow-ups first.")
     req = st["request"]
-    reply = f" on fax #{req['answer_document_id']}" if req["answer_document_id"] else ""
-    note = f"Missing details received{reply}; Kroll updated"
+    if source == "fax":
+        if not req["answer_document_id"]:
+            raise WorkflowError("No reply fax is linked to this follow-up. Use 'Confirmed by phone' or link the fax.")
+        reply = get_document(conn, req["answer_document_id"])
+        if reply["status"] != "approved":
+            raise WorkflowError(f"Approve the reply fax #{reply['id']} first, so its values are checked.")
+        where = f"reply fax #{reply['id']}"
+    elif source == "phone":
+        phone_note = (phone_note or "").strip()
+        if not phone_note:
+            raise WorkflowError("Say who confirmed it by phone (e.g. 'Clinic nurse, 10:40').")
+        where = f"phone: {phone_note}"
+    else:
+        raise WorkflowError("Choose where the details came from.")
+
+    fields = get_fields(conn, doc_id)
+    final = {n: r["final_value"] for n, r in fields.items()}
+    missing = missing_required(final, doc["document_type"])
+    merged = dict(final)
+    for n in missing:
+        v = (values.get(n) or "").strip() or None
+        if v is not None and n in ENUM_FIELDS and v not in ENUM_FIELDS[n]:
+            raise WorkflowError(f"{SHORT_LABELS[n]} must be one of: {', '.join(ENUM_FIELDS[n])}")
+        merged[n] = v
+    still = missing_required(merged, doc["document_type"])
+    if still:
+        raise WorkflowError("Still missing: " + ", ".join(SHORT_LABELS[n] for n in still) + ".")
+    warnings = real_data_warnings(merged, strict=True)
+    if warnings:
+        raise WorkflowError("This prototype only stores synthetic identifiers: " + "; ".join(warnings))
+
+    actor = f"user:{user}"
+    for n in missing:
+        audit(conn, actor, "edit", doc_id, n, final.get(n), merged[n], note=f"from {where}")
+        conn.execute("UPDATE fields SET final_value=? WHERE document_id=? AND name=?", (merged[n], doc_id, n))
+    note = f"Missing details received ({where}); Kroll updated"
     conn.execute(
         "UPDATE documents SET hold_resolved_at=?, hold_resolved_by=?, status_note=? WHERE id=?",
         (stamp(), user, note, doc_id),
     )
-    audit(conn, f"user:{user}", "hold_resolved", doc_id, note=f"follow-up #{req['id']}{reply}")
+    audit(conn, actor, "hold_resolved", doc_id, note=f"follow-up #{req['id']}; {where}")
     conn.commit()
 
 

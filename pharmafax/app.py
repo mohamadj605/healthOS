@@ -8,7 +8,7 @@ from __future__ import annotations
 import asyncio
 from datetime import timedelta
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 from fastapi import FastAPI, Form, HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
@@ -54,8 +54,12 @@ def allowed(path: str, role: str) -> bool:
 
 
 def _safe_next(url: str | None, default: str) -> str:
+    """Only same-site paths: '/x?y'. Rejects '//host', '/\\host', schemes and control characters."""
     url = (url or "").strip()
-    return url if url.startswith("/") and not url.startswith("//") else default
+    if not url.startswith("/") or url.startswith("//") or "\\" in url or any(ord(ch) < 32 for ch in url):
+        return default
+    parts = urlsplit(url)
+    return url if not parts.scheme and not parts.netloc else default
 
 
 def create_app(conn=None, extractor=None) -> FastAPI:
@@ -186,6 +190,20 @@ def create_app(conn=None, extractor=None) -> FastAPI:
         demo.build()
         app.state.conn = db.connect()
         return back("/login", msg="Demo loaded. Sign in with one of the demo accounts below.")
+
+    @app.post("/demo/switch")
+    def demo_switch(request: Request, username: str = Form("")):
+        """Demo mode only: jump between the demo accounts without retyping passwords."""
+        c = app.state.conn
+        if not demo.is_demo(c) or username not in {u for u, _, _ in demo.DEMO_USERS}:
+            return back("/", err="Switching accounts is only for the demo.")
+        auth.logout(c, request.cookies.get(SESSION_COOKIE))
+        try:
+            token = auth.login(c, username, demo.DEMO_PASSWORD)
+        except auth.AuthError as e:
+            return back("/", err=str(e))
+        last_month = (now().astimezone().replace(day=1) - timedelta(days=1)).strftime("%Y-%m")
+        return start_session(token, f"/report?month={last_month}" if username == "owner" else "/")
 
     @app.get("/account", response_class=HTMLResponse)
     def account_page(request: Request):
@@ -350,6 +368,7 @@ def create_app(conn=None, extractor=None) -> FastAPI:
                 head, rest = h["note"].split(";", 1)
                 if head.startswith("draft ") and head[6:].isdigit():
                     draft_sources[int(head[6:])] = rest.strip()
+        hold = workflow.hold_state(c, doc)
         timings = c.execute(
             "SELECT phase, SUM(seconds) s FROM work_timings WHERE document_id=? AND ended_at IS NOT NULL GROUP BY phase",
             (doc_id,)).fetchall()
@@ -359,7 +378,8 @@ def create_app(conn=None, extractor=None) -> FastAPI:
             doc_types=DOCUMENT_TYPES, drafts=drafts, history=history, next_id=next_id, prev_id=prev_id,
             missing=missing, groups=FIELD_GROUPS, queue_left=len(ids), active="inbox",
             dir_info=dir_info, dir_labels=directory.LABELS, requests=followups.for_document(c, doc_id),
-            matches=matches, draft_sources=draft_sources, hold=workflow.hold_state(c, doc), timings={r["phase"]: r["s"] for r in timings},
+            matches=matches, draft_sources=draft_sources, hold=hold,
+            reply_vals=workflow.reply_values(c, doc, hold) if hold["state"] == "reply_received" else {}, timings={r["phase"]: r["s"] for r in timings},
         )
 
     @app.get("/doc/{doc_id}/entry-sheet", response_class=HTMLResponse)
@@ -387,9 +407,12 @@ def create_app(conn=None, extractor=None) -> FastAPI:
         return back(f"/doc/{nxt['id']}" if nxt else "/", msg=msg)
 
     @app.post("/doc/{doc_id}/hold-resolved")
-    def hold_resolved(request: Request, doc_id: int):
+    async def hold_resolved(request: Request, doc_id: int):
+        form = await request.form()
+        values = {n: str(form.get(f"value__{n}", "")) for n in FIELDS}
         try:
-            workflow.resolve_hold(app.state.conn, doc_id, me(request))
+            workflow.resolve_hold(app.state.conn, doc_id, me(request), values, str(form.get("source", "")),
+                                  str(form.get("phone_note", "")))
         except workflow.WorkflowError as e:
             return back(f"/doc/{doc_id}", err=str(e))
         return back(f"/doc/{doc_id}", msg="Recorded: missing details received and Kroll updated.")
@@ -533,6 +556,9 @@ def create_app(conn=None, extractor=None) -> FastAPI:
 
     @app.post("/settings/reset-demo")
     def reset_demo(request: Request, mode: str = Form(""), confirm: str = Form("")):
+        if not demo.is_demo(app.state.conn):
+            return back("/settings", err="This install isn't in demo mode, so it can't be reset from the app. "
+                                         "Ask the healthOS team.")
         if confirm.strip().upper() != "RESET":
             return back("/settings", err='Type RESET to confirm.')
         app.state.conn.close()

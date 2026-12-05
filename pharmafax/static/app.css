@@ -369,3 +369,8 @@ dialog .foot { display: flex; justify-content: flex-end; gap: 8px; padding: 0 18
 .tour-steps li::marker { color: var(--brand); font-weight: 700; }
 .tour-steps b { color: var(--text); display: block; }
 @media print { .no-print-hide { display: none !important; } }
+.reply-card { border-color: var(--blue-border); box-shadow: 0 0 0 3px var(--blue-bg); }
+.reply-card h2 { display: flex; gap: 8px; align-items: center; }
+fieldset.source { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; margin: 0; }
+.sidebar-foot .switch { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.sidebar-foot .switch .input { height: 28px; font-size: 12.5px; padding: 0 6px; width: auto; background: #18302b; color: #fff; border-color: #2c4a44; }

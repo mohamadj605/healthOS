@@ -20,7 +20,7 @@ aloud before every visit.**
 ### Before you go
 
 - [ ] Find the owner or pharmacist-in-charge's name (store sign, Google listing, or the Ontario College of Pharmacists public register).
-- [ ] Print a one-page leave-behind: who we are, a one-line description of the problem we're looking into, and a name and phone number. No pitch deck and no laptop demo on the first visit.
+- [ ] Print the one-page [leave-behind](leave-behind.md): what we're testing, a baseline worksheet the owner can fill in, and a name and phone number. No pitch deck and no laptop demo on the first visit: the demo (`start.bat`, demo tour) is for the second visit, set to their own baseline.
 - [ ] Agree on the test price for Question 5 as a team.
 - [ ] Go Tuesday to Thursday, roughly 2–4 pm. Avoid the lunch rush and closing time.
 

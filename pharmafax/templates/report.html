@@ -25,7 +25,7 @@
   <div class="report-kpis">
     <div><div class="v">{{ r.received }}</div><div class="l">Faxes received</div></div>
     <div><div class="v">{{ r.entered }}</div><div class="l">Entered in Kroll</div></div>
-    <div><div class="v">{{ duration(t.median_total) if t.median_total is not none else "–" }}{% if t.pct_below_baseline is not none %} <span class="delta {% if t.pct_below_baseline < 0 %}bad{% endif %}">{{ "−" if t.pct_below_baseline >= 0 else "+" }}{{ t.pct_below_baseline|abs }}%</span>{% endif %}</div>
+    <div><div class="v">{{ duration(t.median_total) if t.median_total is not none else "–" }}{% if t.pct_below_baseline is not none and t.complete >= 20 %} <span class="delta {% if t.pct_below_baseline < 0 %}bad{% endif %}">{{ "−" if t.pct_below_baseline >= 0 else "+" }}{{ t.pct_below_baseline|abs }}%</span>{% endif %}</div>
       <div class="l">Median per fax{% if t.baseline %} vs your {{ duration(t.baseline) }}{% endif %}</div></div>
     <div><div class="v">{% if r.saved_hours is not none %}{{ r.saved_hours }} h{% else %}–{% endif %}</div><div class="l">Est. staff time saved</div></div>
   </div>
@@ -50,7 +50,7 @@
     <section>
       <h3>Faxes by type</h3>
       <table class="table compact">
-        {% for k, v in r.by_type.items() %}<tr><td>{{ k }}</td><td class="num">{{ v }}</td></tr>{% else %}<tr><td class="muted">None</td><td></td></tr>{% endfor %}
+        {% for k, v in r.by_type.items() %}<tr><td>{{ k }}{% if k == "Other" %} <span class="muted small">(notices, forms, not a prescription)</span>{% endif %}</td><td class="num">{{ v }}</td></tr>{% else %}<tr><td class="muted">None</td><td></td></tr>{% endfor %}
       </table>
       <h3>Outcome</h3>
       <table class="table compact">

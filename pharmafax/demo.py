@@ -43,6 +43,13 @@ DEMO_SETTINGS = {
     "baseline_seconds": "240",
     "idle_cap_seconds": "600",
 }
+# Made-up values for details "confirmed by phone" in the demo (all synthetic).
+PHONE_FILL = {
+    "patient_name": "Demo Patient", "patient_dob": "1975-06-15", "drug_name": "As written on the Rx",
+    "strength": "10 mg", "directions": "Take 1 tablet daily", "quantity": "30",
+    "prescriber_name": "Dr. Example Clinician", "prescriber_registration_no": "FAKE-R00000",
+    "date_written": date.today().isoformat(), "signature_present": "yes", "refill_decision": "approved",
+}
 REJECT_MIX = (("Not for our pharmacy", 4), ("Duplicate", 3), ("Unreadable, asked for resend", 2), ("Wrong patient", 1))
 
 
@@ -156,6 +163,8 @@ def _seed_history_refill(conn, rng, day, answers, user):
 
 def _seed_history_fax(conn, rng, day, k, sources, answers, manifest, user):
     src = rng.choice(sources)
+    if answers[src]["document_type"] == "other" and rng.random() < 0.75:
+        src = rng.choice(sources)  # non-prescription faxes are a small share (illustrative)
     ans = answers[src]
     doc_type, true = ans["document_type"], ans["fields"]
     received = _utc(datetime(day.year, day.month, day.day, 9) + timedelta(minutes=rng.randint(0, 9 * 60)))
@@ -258,15 +267,18 @@ def _seed_this_morning(conn, synthetic: Path, rng: random.Random) -> None:
     ids = [r["id"] for r in conn.execute(
         "SELECT id FROM documents WHERE source_file IS NULL ORDER BY received_at, id")]
     extractor = MockExtractor()
-    unread = min(14, len(ids) // 4)  # the newest faxes arrived after the last batch was read
+    unread = min(4, len(ids) // 6)  # the newest faxes arrived after the last batch was read
     read = ids[: len(ids) - unread]
     for i in read:
         workflow.process(conn, i, extractor)
 
     waiting = [i for i in read if workflow.get_document(conn, i)["status"] == "needs_review"]
     info = {i: _true_values(synthetic, workflow.get_document(conn, i)) for i in waiting}
-    incomplete = [i for i in waiting if workflow.missing_required(info[i][1], info[i][0])]
-    complete = [i for i in waiting if i not in incomplete]
+    # Leave the newest few for the demo, plus two older ones the morning rush skipped.
+    left = set(waiting[-6:]) | set(waiting[len(waiting) // 3: len(waiting) // 3 + 2])
+    todo = [i for i in waiting if i not in left]
+    incomplete = [i for i in todo if workflow.missing_required(info[i][1], info[i][0])]
+    complete = [i for i in todo if i not in incomplete]
 
     def approve(doc_id):
         doc_type, values = info[doc_id]
@@ -276,33 +288,35 @@ def _seed_this_morning(conn, synthetic: Path, rng: random.Random) -> None:
         workflow.approve(conn, doc_id, "tech", values, set(workflow.needs_attention(fields, doc_type)), doc_type)
         return values
 
-    # Seven complete faxes done end to end; the first three prescribers saved to the directory.
-    for n, doc_id in enumerate(complete[:7]):
+    def enter(doc_id, on_hold=False):
+        timing.start(conn, doc_id, "entry", "tech")
+        _backdate(conn, doc_id, "entry", _clamp_gauss(rng, 60, 15, 25, 150))
+        workflow.mark_entered(conn, doc_id, "tech", on_hold=on_hold)
+
+    # Complete faxes: done end to end, except the last two (approved, still to enter).
+    for n, doc_id in enumerate(complete):
         values = approve(doc_id)
-        if n < 6:
-            timing.start(conn, doc_id, "entry", "tech")
-            _backdate(conn, doc_id, "entry", _clamp_gauss(rng, 60, 15, 25, 150))
-            workflow.mark_entered(conn, doc_id, "tech")  # the 7th is approved, still to enter
+        if n < len(complete) - 2:
+            enter(doc_id)
         if n < 3 and values.get("prescriber_name"):
             try:
                 directory.add(conn, "tech", directory.from_final_values(values), source_doc_id=doc_id)
             except directory.DirectoryError:
                 pass
-    # One incomplete fax entered on hold; the clinic's reply has just been logged.
-    if incomplete:
-        doc_id = incomplete[0]
+    # Incomplete faxes: the first has a reply waiting to be recorded, the second a
+    # draft nobody has faxed yet; earlier ones were settled by phone this morning.
+    for n, doc_id in enumerate(incomplete):
         approve(doc_id)
-        timing.start(conn, doc_id, "entry", "tech")
-        _backdate(conn, doc_id, "entry", 70)
-        workflow.mark_entered(conn, doc_id, "tech", on_hold=True)
+        if n == 1:
+            workflow.draft_missing_info_fax(conn, doc_id, "tech")
+            continue
+        enter(doc_id, on_hold=True)
         workflow.draft_missing_info_fax(conn, doc_id, "tech")
         req = followups.for_document(conn, doc_id)[-1]
         followups.mark_faxed(conn, req["id"], "tech")
         followups.mark_answered(conn, req["id"], "pharmacist")
-    # One incomplete fax with a missing-info draft that nobody has faxed yet.
-    if len(incomplete) > 1:
-        approve(incomplete[1])
-        workflow.draft_missing_info_fax(conn, incomplete[1], "tech")
+        if n >= 2:
+            workflow.resolve_hold(conn, doc_id, "tech", PHONE_FILL, "phone", "Clinic front desk (demo)")
     conn.commit()
 
     # A refill request faxed four days ago that the clinic hasn't answered.

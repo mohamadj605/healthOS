@@ -1,9 +1,10 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon %}
 {% block title %}Settings
+{% if demo_mode %}
 <form method="post" action="/settings/reset-demo" class="card narrow" style="margin-top:16px">
   <div class="card-head"><div><h2>Demo data</h2>
-    <div class="muted small">{% if demo_mode %}This install is in demo mode: demo accounts and seeded, illustrative history.{% else %}This install has no demo data.{% endif %}</div></div></div>
+    <div class="muted small">This install is in demo mode: demo accounts and seeded, illustrative history. "Start empty" ends demo mode for good.</div></div></div>
   <div class="card-body stack">
     <label class="radio"><input type="radio" name="mode" value="demo" checked> <span><b>Reset to the demo</b> · a fresh "Tuesday morning" plus last month's illustrative history, for owner demos</span></label>
     <label class="radio"><input type="radio" name="mode" value="empty"> <span><b>Start empty</b> · no data and no accounts; you'll create the owner account next</span></label>
@@ -12,6 +13,7 @@
   </div>
   <div class="kroll-foot"><span class="grow"></span><button class="btn btn-danger">Reset</button></div>
 </form>
+{% endif %}
 {% endblock %}
 {% block body %}
 <div class="page-head">
@@ -37,9 +39,10 @@
   </div>
 </form>
 
+{% if demo_mode %}
 <form method="post" action="/settings/reset-demo" class="card narrow" style="margin-top:16px">
   <div class="card-head"><div><h2>Demo data</h2>
-    <div class="muted small">{% if demo_mode %}This install is in demo mode: demo accounts and seeded, illustrative history.{% else %}This install has no demo data.{% endif %}</div></div></div>
+    <div class="muted small">This install is in demo mode: demo accounts and seeded, illustrative history. "Start empty" ends demo mode for good.</div></div></div>
   <div class="card-body stack">
     <label class="radio"><input type="radio" name="mode" value="demo" checked> <span><b>Reset to the demo</b> · a fresh "Tuesday morning" plus last month's illustrative history, for owner demos</span></label>
     <label class="radio"><input type="radio" name="mode" value="empty"> <span><b>Start empty</b> · no data and no accounts; you'll create the owner account next</span></label>
@@ -48,4 +51,5 @@
   </div>
   <div class="kroll-foot"><span class="grow"></span><button class="btn btn-danger">Reset</button></div>
 </form>
+{% endif %}
 {% endblock %}

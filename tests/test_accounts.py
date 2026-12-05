@@ -126,15 +126,27 @@ def test_hold_is_resolved_only_after_the_reply_is_logged(env):
     doc = workflow.get_document(conn, doc_id)
     assert workflow.hold_state(conn, doc)["state"] == "waiting"
     with pytest.raises(workflow.WorkflowError, match="reply"):
-        workflow.resolve_hold(conn, doc_id, "sam")
+        workflow.resolve_hold(conn, doc_id, "sam", {"quantity": "30"}, "phone", "nurse")
     req = followups.for_document(conn, doc_id)[0]
     followups.mark_faxed(conn, req["id"], "sam")
-    followups.mark_answered(conn, req["id"], "sam", answer_document_id=ids[-1])
+    reply_id = next(i for i in ids if i != doc_id)
+    followups.mark_answered(conn, req["id"], "sam", answer_document_id=reply_id)
     assert workflow.hold_state(conn, workflow.get_document(conn, doc_id))["state"] == "reply_received"
-    workflow.resolve_hold(conn, doc_id, "priya")
+    # The reply fax must be approved, the value must be given, a phone source needs a note.
+    with pytest.raises(workflow.WorkflowError, match="Approve the reply fax"):
+        workflow.resolve_hold(conn, doc_id, "priya", {"quantity": "30"}, "fax")
+    with pytest.raises(workflow.WorkflowError, match="Still missing"):
+        workflow.resolve_hold(conn, doc_id, "priya", {}, "phone", "clinic nurse")
+    with pytest.raises(workflow.WorkflowError, match="who confirmed"):
+        workflow.resolve_hold(conn, doc_id, "priya", {"quantity": "30"}, "phone", "")
+    fill = {**demo.PHONE_FILL, "quantity": "30"}
+    workflow.resolve_hold(conn, doc_id, "priya", fill, "phone", "clinic nurse, 10:40")
     doc = workflow.get_document(conn, doc_id)
-    assert doc["hold_resolved_by"] == "priya" and f"fax #{ids[-1]}" in doc["status_note"]
+    assert doc["hold_resolved_by"] == "priya" and "phone: clinic nurse" in doc["status_note"]
     assert workflow.hold_state(conn, doc)["state"] == "resolved"
+    assert workflow.get_fields(conn, doc_id)["quantity"]["final_value"] == "30"
+    edit = conn.execute("SELECT * FROM audit_log WHERE action='edit' AND field='quantity' ORDER BY id DESC").fetchone()
+    assert edit["after"] == "30" and edit["actor"] == "user:priya" and "phone" in edit["note"]
 
 
 # --- Demo mode --------------------------------------------------------------------
@@ -159,13 +171,35 @@ def test_demo_build_is_labelled_and_keeps_a_backup(env):
 
     c = TestClient(create_app(conn=conn))
     assert demo.DEMO_PASSWORD in c.get("/login").text
-    c.post("/login", data={"username": "owner", "password": demo.DEMO_PASSWORD})
+    # Waiting queue is a calm, realistic morning, not a crisis.
+    waiting = conn.execute("SELECT COUNT(*) FROM documents WHERE status IN ('new','needs_review')").fetchone()[0]
+    assert waiting <= 12
+    c.post("/login", data={"username": "tech", "password": demo.DEMO_PASSWORD})
+    c.post("/demo/switch", data={"username": "owner"})  # demo-only account switch
     html = c.get(f"/report?month={last}").text
     assert "illustrative" in html
     assert c.get("/doc/1/image").status_code == 200  # archived records reuse a synthetic image
 
 
+def test_reset_is_refused_outside_demo_mode(env):
+    c = sign_in(_client(env), env["conn"], role="owner")
+    r = c.post("/settings/reset-demo", data={"mode": "demo", "confirm": "RESET"}, follow_redirects=False)
+    assert "demo" in r.headers["location"] and "err=" in r.headers["location"]
+    assert not list((config.db_path().parent / "backups").glob("app-*.db"))
+    assert c.post("/demo/switch", data={"username": "owner"}, follow_redirects=False).headers["location"].startswith("/?err=")
+
+
+def test_safe_next_blocks_off_site_redirects():
+    from pharmafax.app import _safe_next
+
+    for bad in ("//evil.example", "/\\evil.example", "https://evil.example", "/\x01x", "evil"):
+        assert _safe_next(bad, "/") == "/"
+    assert _safe_next("/requests?show=all", "/") == "/requests?show=all"
+
+
 def test_reset_from_settings_needs_confirmation(env):
+    env["conn"].execute("INSERT INTO settings (key, value) VALUES ('demo_mode', '1')")
+    env["conn"].commit()
     c = sign_in(_client(env), env["conn"], role="owner")
     r = c.post("/settings/reset-demo", data={"mode": "empty", "confirm": "nope"}, follow_redirects=False)
     assert "Type" in r.headers["location"] or "err=" in r.headers["location"]

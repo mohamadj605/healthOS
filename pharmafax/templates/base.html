@@ -31,6 +31,14 @@
       {% if me %}
       <div class="me"><span class="avatar">{{ me.display_name[:1] }}</span>
         <div><b>{{ me.display_name }}</b><br>{{ role_labels[me.role] }} · <a href="/account">Account</a></div></div>
+      {% if demo_mode %}
+      <form method="post" action="/demo/switch" class="switch">
+        <label for="as" class="small">Demo: view as</label>
+        <select id="as" name="username" class="input" onchange="this.form.submit()">
+          {% for u in ("tech", "pharmacist", "owner") %}<option value="{{ u }}" {% if me.username == u %}selected{% endif %}>{{ u }}</option>{% endfor %}
+        </select>
+      </form>
+      {% endif %}
       <form method="post" action="/logout"><button class="linkish">Sign out</button></form>
       {% endif %}
       <div class="reader">Reader: <b>{{ "Mock (offline)" if extractor_mode == "mock" else "Claude" }}</b>{% if demo_mode %} · <b>Demo data</b>{% endif %}</div>

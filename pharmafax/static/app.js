@@ -182,6 +182,11 @@
     });
   }
 
+  // ---- Copy a typed value (hold form) ----
+  $$("[data-copy-input]").forEach((b) => b.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText($(b.dataset.copyInput)?.value || ""); } catch (_) {}
+  }));
+
   // ---- Demo tour: remember if it was hidden ----
   const tour = $("#tour");
   if (tour) {

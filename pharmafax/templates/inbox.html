@@ -30,7 +30,7 @@
     <li><b>Enter it in Kroll.</b> On the approved fax, copy values with keys 1–9 (or Space for the next one), then click "Entered in Kroll". Time per fax updates above.</li>
     <li><b>Chase what's missing.</b> {% if replies %}<a href="/doc/{{ replies[0] }}">This fax</a> was entered on hold and the clinic just replied: finish it.{% else %}Incomplete faxes go on hold with a missing-info draft.{% endif %}</li>
     <li><b>Nothing falls through.</b> <a href="/requests">Follow-ups</a> shows every clinic that owes a reply, oldest first, with the overdue one highlighted.</li>
-    <li><b>The owner's view.</b> Sign in as owner and open the <a href="/report">monthly report</a> for last month (illustrative numbers).</li>
+    <li><b>The owner's view.</b> Switch to <i>owner</i> at the bottom left. Type <i>your own</i> time per fax in <a href="/settings">Settings</a>, then open the <a href="/report">monthly report</a> (last month is illustrative).</li>
   </ol>
 </details>
 {% endif %}
@@ -49,9 +49,10 @@
   <div class="card kpi">
     <div class="label"><span class="ico blue">{{ icon("clock") }}</span> Time per fax today</div>
     <div class="value">{{ duration(t.median_total) if t.median_total is not none else "–" }}
-      {% if t.pct_below_baseline is not none %}<span class="delta {% if t.pct_below_baseline < 0 %}bad{% endif %}">{{ "−" if t.pct_below_baseline >= 0 else "+" }}{{ t.pct_below_baseline|abs }}%</span>{% endif %}</div>
+      {% if t.pct_below_baseline is not none and t.complete >= 20 %}<span class="delta {% if t.pct_below_baseline < 0 %}bad{% endif %}">{{ "−" if t.pct_below_baseline >= 0 else "+" }}{{ t.pct_below_baseline|abs }}%</span>{% endif %}</div>
     <div class="hint">
       {% if not t.complete %}Shows once a fax is reviewed and entered in Kroll today
+      {% elif t.baseline and t.complete < 20 %}Median of {{ t.complete }}. Comparison with <a href="/settings">your baseline</a> shows after 20 faxes
       {% elif t.baseline %}Median of {{ t.complete }} vs <a href="/settings">your baseline</a> {{ duration(t.baseline) }} · est. {{ duration(t.saved_seconds) }} saved
       {% else %}Median of {{ t.complete }} fax{{ "es" if t.complete != 1 }} · <a href="/settings">set your baseline</a> to compare{% endif %}
     </div>
