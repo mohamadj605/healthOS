@@ -112,6 +112,26 @@ CREATE TABLE IF NOT EXISTS requests (
     answer_document_id INTEGER REFERENCES documents(id)
 );
 
+-- Named accounts. Never deleted, only deactivated, so the audit log's
+-- "user:<username>" always points at someone.
+CREATE TABLE IF NOT EXISTS users (
+    id            INTEGER PRIMARY KEY,
+    username      TEXT NOT NULL UNIQUE,
+    display_name  TEXT NOT NULL,
+    role          TEXT NOT NULL CHECK (role IN ('technician', 'pharmacist', 'owner')),
+    password_hash TEXT NOT NULL,
+    active        INTEGER NOT NULL DEFAULT 1,
+    created_at    TEXT NOT NULL
+);
+
+-- Sign-in sessions. Only a hash of the cookie token is stored.
+CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT PRIMARY KEY,
+    user_id    INTEGER NOT NULL REFERENCES users(id),
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL
+);
+
 CREATE TRIGGER IF NOT EXISTS audit_log_no_update BEFORE UPDATE ON audit_log
 BEGIN SELECT RAISE(ABORT, 'audit_log is append-only'); END;
 CREATE TRIGGER IF NOT EXISTS audit_log_no_delete BEFORE DELETE ON audit_log
@@ -133,7 +153,16 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
 # Columns added after the first release. CREATE TABLE IF NOT EXISTS doesn't
 # add columns to an existing database, so add them here.
 _ADDED_COLUMNS = {
-    "documents": {"entered_at": "TEXT", "entered_by": "TEXT", "entered_on_hold": "INTEGER NOT NULL DEFAULT 0"},
+    "documents": {
+        "entered_at": "TEXT",
+        "entered_by": "TEXT",
+        "entered_on_hold": "INTEGER NOT NULL DEFAULT 0",
+        # Set when the missing details arrived and Kroll was updated.
+        "hold_resolved_at": "TEXT",
+        "hold_resolved_by": "TEXT",
+        # Demo history only: an archived record that reuses another fax's image.
+        "source_file": "TEXT",
+    },
 }
 
 

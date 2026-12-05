@@ -1,0 +1,25 @@
+{% extends "auth_base.html" %}
+{% block title %}First-time setup<form method="post" action="/setup/demo" class="card auth-card">
+  <div class="card-body"><b>Just want to try it?</b>
+    <p class="muted small" style="margin:4px 0 10px">Load the demo pharmacy instead: demo accounts, a busy morning inbox and last month's illustrative history. Any faxes already loaded are kept in a backup.</p>
+    <button class="btn">Load the demo</button></div>
+</form>
+{% endblock %}
+{% block body %}
+<form method="post" action="/setup" class="card auth-card">
+  <div class="card-body stack">
+    <div><h1>Create the owner account</h1>
+      <p class="muted small" style="margin:6px 0 0">This is the first account. The owner adds staff accounts, sets the pharmacy details and sees the monthly report.</p></div>
+    <div class="form-row"><label for="n">Your name (as it appears in the audit log)</label><input class="input" id="n" name="display_name" autocomplete="name" required></div>
+    <div class="form-row"><label for="u">Username</label><input class="input" id="u" name="username" autocomplete="username" placeholder="e.g. dana" required></div>
+    <div class="form-row"><label for="p">Password (8+ characters)</label><input class="input" id="p" name="password" type="password" autocomplete="new-password" minlength="8" required></div>
+    <div class="form-row"><label for="p2">Password again</label><input class="input" id="p2" name="password2" type="password" autocomplete="new-password" minlength="8" required></div>
+    <button class="btn btn-primary">Create owner account</button>
+  </div>
+</form>
+<form method="post" action="/setup/demo" class="card auth-card">
+  <div class="card-body"><b>Just want to try it?</b>
+    <p class="muted small" style="margin:4px 0 10px">Load the demo pharmacy instead: demo accounts, a busy morning inbox and last month's illustrative history. Any faxes already loaded are kept in a backup.</p>
+    <button class="btn">Load the demo</button></div>
+</form>
+{% endblock %}

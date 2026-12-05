@@ -21,14 +21,19 @@
       <a href="/requests" class="{% if active == 'requests' %}active{% endif %}">{{ icon("mail") }} Follow-ups
         {% if nav_followups.open %}<span class="nav-count {% if nav_followups.overdue %}warn{% endif %}" title="Open follow-ups{% if nav_followups.overdue %}, {{ nav_followups.overdue }} over {{ overdue_days }} days{% endif %}">{{ nav_followups.open }}</span>{% endif %}</a>
       <a href="/directory" class="{% if active == 'directory' %}active{% endif %}">{{ icon("book") }} Directory</a>
-      <div class="nav-label">Owner</div>
-      <a href="/report" class="{% if active == 'report' %}active{% endif %}">{{ icon("chart") }} Monthly report</a>
-      <a href="/audit" class="{% if active == 'audit' %}active{% endif %}">{{ icon("log") }} Audit log</a>
-      <a href="/settings" class="{% if active == 'settings' %}active{% endif %}">{{ icon("settings") }} Settings</a>
+      {% if can("/audit") %}<div class="nav-label">{{ "Owner" if can("/report") else "Pharmacist" }}</div>{% endif %}
+      {% if can("/report") %}<a href="/report" class="{% if active == 'report' %}active{% endif %}">{{ icon("chart") }} Monthly report</a>{% endif %}
+      {% if can("/audit") %}<a href="/audit" class="{% if active == 'audit' %}active{% endif %}">{{ icon("log") }} Audit log</a>{% endif %}
+      {% if can("/users") %}<a href="/users" class="{% if active == 'users' %}active{% endif %}">{{ icon("users") }} Staff accounts</a>{% endif %}
+      {% if can("/settings") %}<a href="/settings" class="{% if active == 'settings' %}active{% endif %}">{{ icon("settings") }} Settings</a>{% endif %}
     </nav>
     <div class="sidebar-foot">
-      Reader: <b>{{ "Mock (offline)" if extractor_mode == "mock" else "Claude" }}</b><br>
-      {% if reviewer %}Signed as <b>{{ reviewer }}</b>{% else %}Prototype · no sign-in{% endif %}
+      {% if me %}
+      <div class="me"><span class="avatar">{{ me.display_name[:1] }}</span>
+        <div><b>{{ me.display_name }}</b><br>{{ role_labels[me.role] }} · <a href="/account">Account</a></div></div>
+      <form method="post" action="/logout"><button class="linkish">Sign out</button></form>
+      {% endif %}
+      <div class="reader">Reader: <b>{{ "Mock (offline)" if extractor_mode == "mock" else "Claude" }}</b>{% if demo_mode %} · <b>Demo data</b>{% endif %}</div>
     </div>
   </aside>
 

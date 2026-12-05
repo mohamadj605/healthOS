@@ -41,6 +41,9 @@ def build(conn, month: str) -> dict:
     corrected = q("SELECT COUNT(*) FROM audit_log WHERE action='edit' AND at >= ? AND at < ?").fetchone()[0]
     confirmed = q("SELECT COUNT(*) FROM audit_log WHERE action='confirm' AND at >= ? AND at < ?").fetchone()[0]
     entered = q("SELECT COUNT(*) FROM documents WHERE entered_at >= ? AND entered_at < ?").fetchone()[0]
+    held = q("SELECT COUNT(*) FROM documents WHERE entered_on_hold=1 AND entered_at >= ? AND entered_at < ?").fetchone()[0]
+    holds_resolved = q(
+        "SELECT COUNT(*) FROM documents WHERE hold_resolved_at >= ? AND hold_resolved_at < ?").fetchone()[0]
 
     rejects = {reason: 0 for reason in REJECT_REASONS}
     other_rejects = 0
@@ -62,6 +65,8 @@ def build(conn, month: str) -> dict:
         "by_type": by_type,
         "by_status": by_status,
         "entered": entered,
+        "held": held,
+        "holds_resolved": holds_resolved,
         "timing": t,
         "saved_hours": round(t["saved_seconds"] / 3600, 1) if t["saved_seconds"] is not None else None,
         "corrected": corrected,

@@ -4,6 +4,8 @@ import sqlite3
 import pytest
 from fastapi.testclient import TestClient
 
+from conftest import sign_in
+
 from pharmafax import workflow
 from pharmafax.app import create_app
 from pharmafax.extract import ExtractedField, ExtractionResult
@@ -151,7 +153,7 @@ def test_web_app_has_no_send_or_export_routes(env):
 
 def test_web_review_flow(env):
     app = create_app(conn=env["conn"], extractor=env["extractor"])
-    client = TestClient(app)
+    client = sign_in(TestClient(app), env["conn"], username="sam")
     assert client.post("/ingest").status_code == 200
     assert client.post("/process-all").status_code == 200
     page = client.get("/doc/1")
@@ -161,7 +163,10 @@ def test_web_review_flow(env):
     doc = workflow.get_document(env["conn"], 1)
     form = {f"value__{n}": v or "" for n, v in _corrected_values(env, 1).items()}
     form.update({f"confirm__{n}": "on" for n in FIELD_NAMES})
-    form.update(reviewer="Sam", document_type=doc["document_type"])
+    form.update(reviewer="Someone Else", document_type=doc["document_type"])  # ignored: the account decides
     r = client.post("/doc/1/approve", data=form)
     assert r.status_code == 200 and "Transcription approved" in r.text
-    assert "<b>Sam</b>" in client.get("/audit").text
+    audit_html = client.get("/audit").text
+    assert '<b>Sam</b> <span class="muted small">sam</span>' in audit_html  # name from the signed-in account
+    actor = env["conn"].execute("SELECT actor FROM audit_log WHERE action='approve'").fetchone()[0]
+    assert actor == "user:sam"

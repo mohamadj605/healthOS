@@ -5,7 +5,7 @@
 <div class="page-head">
   <div>
     <h1>Audit log</h1>
-    <p>Every draft, edit, approval and rejection, with who and when. Append-only: the database refuses changes and deletions.</p>
+    <p>Every sign-in, draft, edit, approval and rejection, with who and when. Append-only: the database refuses changes and deletions.</p>
   </div>
   <span class="badge plain type">{{ icon("shield", 14) }} Latest {{ rows|length }} events</span>
 </div>
@@ -15,14 +15,14 @@
     <div class="empty"><div class="art">{{ icon("log") }}</div><h2>No activity yet</h2><p>Events appear here as faxes are loaded, drafted and reviewed.</p></div>
   {% else %}
   <table class="table">
-    <thead><tr><th>Time (UTC)</th><th>Who</th><th>Action</th><th>Document</th><th>Field</th><th>Change</th><th>Note</th></tr></thead>
+    <thead><tr><th>Time</th><th>Who</th><th>Action</th><th>Document</th><th>Field</th><th>Change</th><th>Note</th></tr></thead>
     <tbody>
     {% for r in rows %}
       {% set tone = {"approve": "approved", "reject": "rejected", "blocked_possible_real_data": "blocked", "ingest_refused": "rejected",
                      "edit": "info", "extract_draft": "needs_review"}.get(r.action, "new") %}
       <tr>
-        <td class="mono muted small">{{ r.at }}</td>
-        <td>{% if r.actor.startswith("user:") %}<b>{{ r.actor[5:] }}</b>{% else %}<span class="muted">{{ r.actor.replace("system:", "System · ") }}</span>{% endif %}</td>
+        <td class="mono muted small">{{ local_time(r.at) }}</td>
+        <td>{% if r.actor.startswith("user:") %}<b>{{ names.get(r.actor[5:], r.actor[5:]) }}</b> <span class="muted small">{{ r.actor[5:] }}</span>{% else %}<span class="muted">{{ r.actor.replace("system:", "System · ") }}</span>{% endif %}</td>
         <td><span class="badge {{ tone }}">{{ r.action.replace("_", " ") }}</span></td>
         <td>{% if r.document_id %}<a href="/doc/{{ r.document_id }}">#{{ r.document_id }}</a>{% endif %}</td>
         <td class="small">{{ r.field or "" }}</td>

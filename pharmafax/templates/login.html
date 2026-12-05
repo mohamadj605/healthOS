@@ -1,0 +1,33 @@
+{% extends "auth_base.html" %}
+{% block body %}
+<form method="post" action="/login" class="card auth-card">
+  <div class="card-body stack">
+    <h1>Sign in</h1>
+    <input type="hidden" name="next" value="{{ next }}">
+    <div class="form-row"><label for="u">Username</label><input class="input" id="u" name="username" autocomplete="username" autofocus required></div>
+    <div class="form-row"><label for="p">Password</label><input class="input" id="p" name="password" type="password" autocomplete="current-password" required></div>
+    <button class="btn btn-primary">Sign in</button>
+    <p class="muted small" style="margin:0">Forgot your password? Ask the owner to reset it under Staff accounts.</p>
+  </div>
+</form>
+{% if demo_mode %}
+<div class="card auth-card demo-logins">
+  <div class="card-body">
+    <b>Demo accounts</b> <span class="muted small">(password <code>{{ demo_password }}</code>)</span>
+    <div class="demo-grid">
+      <button type="button" class="chip" data-demo-user="owner">owner · sees everything</button>
+      <button type="button" class="chip" data-demo-user="tech">tech · daily fax work</button>
+      <button type="button" class="chip" data-demo-user="pharmacist">pharmacist · + audit log</button>
+    </div>
+    <p class="muted small" style="margin:8px 0 0">Demo mode. Before any real use, reset to an empty install from Settings and create real accounts.</p>
+  </div>
+</div>
+<script>
+document.querySelectorAll("[data-demo-user]").forEach(b => b.addEventListener("click", () => {
+  document.getElementById("u").value = b.dataset.demoUser;
+  document.getElementById("p").value = "{{ demo_password }}";
+  document.querySelector("form").requestSubmit();
+}));
+</script>
+{% endif %}
+{% endblock %}

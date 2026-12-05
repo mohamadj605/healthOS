@@ -5,6 +5,8 @@ from datetime import timedelta
 import pytest
 from fastapi.testclient import TestClient
 
+from conftest import sign_in
+
 from pharmafax import directory, followups, report, settings, timing, workflow
 from pharmafax.app import create_app
 from pharmafax.clock import now, stamp
@@ -107,7 +109,7 @@ def test_time_saved_uses_the_owners_baseline(env):
     # Only the fax that was reviewed *and* entered counts, not the reviewed-only ones.
     assert s["complete"] == 1 and s["baseline"] == 300
     assert 198 <= s["saved_seconds"] <= 200  # 300 - (60 + 40), give or take a second
-    assert s["pct_below_baseline"] == 67
+    assert s["pct_below_baseline"] in (66, 67)  # a second either way
 
 
 def test_skipping_between_faxes_is_not_double_counted(env):
@@ -168,7 +170,7 @@ def test_incomplete_fax_can_only_be_entered_on_hold(env):
 
 def test_entry_panel_shows_final_values_not_ai_values(env):
     ids = _ready(env)
-    client = TestClient(create_app(conn=env["conn"], extractor=env["extractor"]))
+    client = sign_in(TestClient(create_app(conn=env["conn"], extractor=env["extractor"])), env["conn"])
     doc_id = _approve_complete(env, ids)
     fields_before = workflow.get_fields(env["conn"], doc_id)
     env["conn"].execute("UPDATE fields SET final_value='CORRECTED-DRUG-NAME' WHERE document_id=? AND name='drug_name'", (doc_id,))
@@ -181,10 +183,10 @@ def test_entry_panel_shows_final_values_not_ai_values(env):
     unapproved = next(i for i in ids if workflow.get_document(env["conn"], i)["status"] == "needs_review")
     assert client.get(f"/doc/{unapproved}/entry-sheet").status_code == 404
     # Opening the approved fax started the entry clock; marking it entered stops it.
-    r = client.post(f"/doc/{doc_id}/mark-entered", data={"user": "Ana"}, follow_redirects=False)
+    r = client.post(f"/doc/{doc_id}/mark-entered", data={}, follow_redirects=False)
     assert r.status_code == 303
     row = env["conn"].execute("SELECT * FROM work_timings WHERE document_id=? AND phase='entry'", (doc_id,)).fetchone()
-    assert row["ended_at"] and row["user"] == "Ana"
+    assert row["ended_at"] and row["user"] == "owner"
 
 
 # --- B5 directory -----------------------------------------------------------------
@@ -306,7 +308,7 @@ def test_owner_report_has_counts_and_no_patient_data(env):
     assert r["rejects"]["Duplicate"] == 1 and r["other_rejects"] == 1
     assert r["corrected"] >= 2 and r["followups_opened"]["missing_info"] == 1
 
-    client = TestClient(create_app(conn=conn, extractor=env["extractor"]))
+    client = sign_in(TestClient(create_app(conn=conn, extractor=env["extractor"])), env["conn"])
     html = client.get(f"/report?month={month}").text
     assert "Monthly owner report" in html
     for n in ("patient_name", "patient_dob", "patient_health_card", "drug_name"):
@@ -318,7 +320,7 @@ def test_owner_report_has_counts_and_no_patient_data(env):
 def test_every_page_renders(env):
     ids = _ready(env)
     _approve(env, ids[0])
-    client = TestClient(create_app(conn=env["conn"], extractor=env["extractor"]))
+    client = sign_in(TestClient(create_app(conn=env["conn"], extractor=env["extractor"])), env["conn"])
     for url in ("/", "/requests", "/requests?show=all", "/directory", "/settings", "/report", "/audit",
                 f"/doc/{ids[0]}", f"/doc/{ids[1]}"):
         assert client.get(url).status_code == 200, url

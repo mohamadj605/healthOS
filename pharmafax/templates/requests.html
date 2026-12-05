@@ -43,12 +43,10 @@
         <td>
           {% if r.status == "drafted" %}
             <form method="post" action="/requests/{{ r.id }}/mark-faxed" class="btn-group">
-              <input class="input" name="user" value="{{ reviewer }}" placeholder="Your name" required style="width:120px">
               <button class="btn btn-sm btn-primary">I faxed it</button>
             </form>
           {% elif r.status == "faxed" %}
             <form method="post" action="/requests/{{ r.id }}/mark-answered" class="btn-group" style="flex-wrap:wrap">
-              <input class="input" name="user" value="{{ reviewer }}" placeholder="Your name" required style="width:120px">
               <input class="input" name="answer_document_id" placeholder="Reply fax #" style="width:100px" inputmode="numeric" title="Optional: the inbox number of the clinic's reply">
               <button class="btn btn-sm">Answered</button>
               <button class="btn btn-sm btn-ghost" formaction="/requests/{{ r.id }}/close" title="Close without a reply">Close, no reply</button>
@@ -78,7 +76,6 @@
       <label><span>…or prescriber name</span><input class="input" name="prescriber_name"></label>
       <label><span>Prescriber fax</span><input class="input" name="prescriber_fax" placeholder="416-555-0100"></label>
       <label><span>Note (optional)</span><input class="input" name="detail"></label>
-      <label><span>Your name</span><input class="input" name="user" value="{{ reviewer }}" required></label>
     </div>
     <div class="kroll-foot"><span class="muted small">Logged as already faxed: the reply clock starts now. Demo: patients come from the synthetic faxes only.</span><span class="grow"></span><button class="btn btn-primary btn-sm">Log request</button></div>
   </form>

@@ -23,3 +23,15 @@ def env(tmp_path, monkeypatch, synthetic_template):
     monkeypatch.setenv("HEALTHOS_DATA_DIR", str(data))
     conn = db.connect(data / "app.db")
     return {"data": data, "synthetic": data / "synthetic", "conn": conn, "extractor": MockExtractor()}
+
+
+def sign_in(client, conn, role="owner", username=None):
+    """Create an account with this role (if needed) and sign the test client in."""
+    from pharmafax import auth
+
+    username = username or role
+    if conn.execute("SELECT 1 FROM users WHERE username=?", (username,)).fetchone() is None:
+        auth.create_user(conn, "system:test", username, username.title(), role, "test-password")
+    r = client.post("/login", data={"username": username, "password": "test-password"}, follow_redirects=False)
+    assert r.status_code == 303 and "err=" not in r.headers["location"], r.headers.get("location")
+    return client

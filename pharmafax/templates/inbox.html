@@ -21,6 +21,19 @@
 </div>
 
 {% set t = today %}
+{% if demo_mode %}
+<details class="card tour" id="tour" open>
+  <summary class="card-head"><div><h2>{{ icon("play", 16) }} Demo tour: a Tuesday morning</h2>
+    <span class="muted small">Five steps, about five minutes. Everything here is synthetic.</span></div><span class="muted small">Hide</span></summary>
+  <ol class="tour-steps">
+    <li><b>Check a fax.</b> Open the <a href="{% if first_review %}/doc/{{ first_review }}{% else %}#{% endif %}">oldest waiting fax</a>. Highlighted fields were unclear; tick each after checking it against the page, then approve.</li>
+    <li><b>Enter it in Kroll.</b> On the approved fax, copy values with keys 1–9 (or Space for the next one), then click "Entered in Kroll". Time per fax updates above.</li>
+    <li><b>Chase what's missing.</b> {% if replies %}<a href="/doc/{{ replies[0] }}">This fax</a> was entered on hold and the clinic just replied: finish it.{% else %}Incomplete faxes go on hold with a missing-info draft.{% endif %}</li>
+    <li><b>Nothing falls through.</b> <a href="/requests">Follow-ups</a> shows every clinic that owes a reply, oldest first, with the overdue one highlighted.</li>
+    <li><b>The owner's view.</b> Sign in as owner and open the <a href="/report">monthly report</a> for last month (illustrative numbers).</li>
+  </ol>
+</details>
+{% endif %}
 <div class="kpis">
   <a class="card kpi {% if review_n %}cta{% endif %}" href="{% if first_review %}/doc/{{ first_review }}{% else %}#status=needs_review{% endif %}" style="color:inherit;text-decoration:none">
     <div class="label"><span class="ico amber">{{ icon("clock") }}</span> Waiting for review</div>
@@ -30,8 +43,8 @@
   </a>
   <a class="card kpi" href="{% if to_enter %}/doc/{{ to_enter[0].id }}{% else %}#status=to_enter{% endif %}" style="color:inherit;text-decoration:none">
     <div class="label"><span class="ico green">{{ icon("check-circle") }}</span> To enter in Kroll</div>
-    <div class="value">{{ to_enter|length }}</div>
-    <div class="hint">Approved, not entered yet{% if incomplete %} · {{ incomplete }} will go on hold{% endif %}</div>
+    <div class="value">{{ to_enter|length + replies|length }}</div>
+    <div class="hint">{% if replies %}<span class="text-warn">{{ replies|length }} clinic repl{{ "ies" if replies|length != 1 else "y" }} to add</span> · {% endif %}Approved, not entered yet{% if incomplete %} · {{ incomplete }} will go on hold{% endif %}</div>
   </a>
   <div class="card kpi">
     <div class="label"><span class="ico blue">{{ icon("clock") }}</span> Time per fax today</div>
@@ -54,11 +67,11 @@
 <div class="card">
   <div class="toolbar">
     <div class="tabs" role="tablist">
-      <button class="tab active" data-filter="action">Needs action <span class="n">{{ review_n + new_n + to_enter|length }}</span></button>
+      <button class="tab active" data-filter="action">Needs action <span class="n">{{ review_n + new_n + to_enter|length + replies|length }}</span></button>
       <button class="tab" data-filter="all">All <span class="n">{{ total }}</span></button>
       <button class="tab" data-filter="needs_review">Needs review <span class="n">{{ review_n }}</span></button>
       <button class="tab" data-filter="new">New <span class="n">{{ new_n }}</span></button>
-      <button class="tab" data-filter="to_enter">To enter in Kroll <span class="n">{{ to_enter|length }}</span></button>
+      <button class="tab" data-filter="to_enter">To enter in Kroll <span class="n">{{ to_enter|length + replies|length }}</span></button>
       <button class="tab" data-filter="approved">Approved <span class="n">{{ approved_n }}</span></button>
       <button class="tab" data-filter="closed">Rejected / blocked <span class="n">{{ closed_n }}</span></button>
     </div>
@@ -81,7 +94,7 @@
     {% for d in docs %}
       {% set tlabel = type_labels.get(d.document_type, "") %}
       {% set is_waiting = d.status in ("new", "needs_review") %}
-      {% set to_enter_row = d.status == "approved" and not d.entered_at %}
+      {% set to_enter_row = (d.status == "approved" and not d.entered_at) or holds.get(d.id) == "reply_received" %}
       <tr class="clickable" data-href="/doc/{{ d.id }}" data-status="{{ d.status }}" {% if to_enter_row %}data-stage="to_enter"{% endif %}
           data-search="{{ (d.filename ~ ' ' ~ tlabel ~ ' ' ~ (d.status_note or '') ~ ' ' ~ d.status ~ ' ' ~ (summaries.get(d.id, {}).values()|join(' ')))|lower }}">
         <td><div class="doc-cell">
@@ -93,7 +106,7 @@
         </div></td>
         <td>{% if tlabel %}<span class="badge type">{{ tlabel }}</span>{% else %}<span class="muted">Not read yet</span>{% endif %}</td>
         <td><span class="badge {{ d.status }}">{{ d.status.replace("_", " ")|capitalize }}</span>
-            {% if d.status == "approved" %}{% if d.entered_at and d.entered_on_hold %}<span class="badge plain warn" title="Entered on hold by {{ d.entered_by }}">On hold</span>{% elif d.entered_at %}<span class="badge plain type" title="Entered by {{ d.entered_by }}">In Kroll</span>{% else %}<span class="badge plain info">To enter</span>{% endif %}{% endif %}</td>
+            {% if d.status == "approved" %}{% if holds.get(d.id) == "reply_received" %}<span class="badge plain info">Reply received</span>{% elif holds.get(d.id) == "waiting" %}<span class="badge plain warn" title="Entered on hold by {{ d.entered_by }}">On hold</span>{% elif d.entered_at %}<span class="badge plain type" title="Entered by {{ d.entered_by }}">In Kroll</span>{% else %}<span class="badge plain info">To enter</span>{% endif %}{% endif %}</td>
         <td>{% if d.status == "new" %}<span class="muted">&mdash;</span>
             {% else %}<span class="flag-count {% if not d.flagged %}zero{% endif %}">{% if d.flagged %}{{ icon("flag", 14) }}{% endif %}{{ d.flagged }} flagged</span>{% endif %}</td>
         <td class="muted small num">{{ local_time(d.received_at) }}</td>
@@ -106,5 +119,6 @@
   <div id="no-match" class="empty" hidden><h2>Nothing matches</h2><p>Try another tab or clear the search.</p></div>
   {% endif %}
 </div>
+<p class="muted small" style="margin:10px 2px 0">Shows anything still open plus faxes received in the last {{ inbox_days }} days.</p>
 <p class="shortcuts" style="margin-top:12px"><span><kbd>/</kbd> search</span><span>Click a row to open it</span></p>
 {% endblock %}

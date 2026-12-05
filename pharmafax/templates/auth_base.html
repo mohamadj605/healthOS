@@ -1,0 +1,19 @@
+{% from "_icons.html" import icon %}<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}Sign in{% endblock %} · healthOS</title>
+<link rel="stylesheet" href="/static/app.css">
+</head>
+<body class="auth-body">
+<div class="envbar" role="note"><span class="dot"></span><span><b>Synthetic data only.</b> Demo environment. Never enter real patient information.</span></div>
+<main class="auth-wrap">
+  <div class="auth-brand"><div class="brand-mark"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></div>
+    <div><b>healthOS</b><small>Pharmacy fax intake</small></div></div>
+  {% if err %}<div class="banner bad" role="alert">{{ icon("alert") }}<div>{{ err }}</div></div>{% endif %}
+  {% if msg %}<div class="banner ok">{{ icon("check-circle") }}<div>{{ msg }}</div></div>{% endif %}
+  {% block body %}{% endblock %}
+</main>
+</body>
+</html>

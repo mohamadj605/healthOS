@@ -46,7 +46,8 @@ field against the page and approves it. Every action is logged.
 ```bash
 pip install -r requirements-dev.txt                        # app + Claude reader + tests
 python run.py                                              # start the demo (what start.bat runs)
-python -m pharmafax.synthetic --n 60 --seed 42             # make fake faxes in ./data
+python -m pharmafax.demo                                   # reset to the demo (old db kept in data/backups)
+python -m pharmafax.demo --empty                           # reset to an empty install (first-run setup)
 python -m uvicorn pharmafax.app:create_app --factory --reload         # http://127.0.0.1:8000
 python -m pytest -q                                         # tests
 python -m evals.run_eval --extractor mock                   # eval, free
@@ -54,6 +55,10 @@ python -m evals.run_eval --extractor claude --limit 5 --yes # eval, calls the AP
 ```
 
 ## Working conventions
+
+- Every route except /login, /setup and /static needs a signed-in account; owner-only and
+  pharmacist pages are listed in `ROLE_PAGES` in `pharmafax/app.py`. Take the acting user
+  from the session (`me(request)`), never from a form field.
 
 - Run `python -m pytest -q` before every commit.
 - Any change to the extraction prompt or schema: run the eval with

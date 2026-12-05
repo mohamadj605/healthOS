@@ -8,36 +8,58 @@ PrescribeIT ended on May 29, 2026. Staff read each fax, retype it into the
 pharmacy system and chase prescribers for missing details. This prototype shows
 a different flow:
 
-1. **Inbox.** Faxes arrive (here: generated fake faxes).
+1. **Inbox.** Faxes arrive (here: generated fake faxes), oldest first, with how long each has waited.
 2. **Draft.** An extractor reads each fax into fields (patient, drug as written,
    quantity, prescriber, signature present, refill decision...) and flags
    anything uncertain or missing.
 3. **Review.** A staff member sees the fax beside the fields, fixes anything
    wrong, ticks each flagged field, and approves. Approval means "the
    transcription matches the page", not "fill this prescription".
-4. **Follow up.** For an incomplete prescription, one click drafts a "missing
-   information" fax to the prescriber. In this prototype, drafts can't be sent.
-5. **Audit.** Every draft, edit, confirmation, approval and rejection is logged
-   with who and when, in an append-only table.
+4. **Enter in Kroll.** Checked values in Kroll entry order, one key per field
+   to copy, a printable entry sheet, and "Entered in Kroll". An incomplete fax
+   can only be entered *on hold*, waiting for the prescriber.
+5. **Follow up.** A "missing information" fax draft (never sent by the app),
+   tracked in Follow-ups until the clinic answers, with an over-3-days flag.
+   When the reply arrives, staff add the details in Kroll and close the hold.
+6. **Measure.** Time per fax against the owner's own baseline, and a monthly
+   owner report with counts only, no patient data.
+7. **Audit.** Every sign-in, draft, edit, confirmation, approval, rejection and
+   setting change is logged with who and when, in an append-only table.
 
 ## Quick start (no API key needed)
 
 **Windows:** double-click `start.bat` in this folder. It checks Python, installs
-what's needed, creates the fake faxes on first run, finds a free port, starts the
-app and opens your browser. If anything fails, the window stays open and explains
-why, and details are saved to `startup-log.txt`.
+what's needed, builds the demo pharmacy on first run, finds a free port, starts
+the app and opens your browser. If anything fails, the window stays open and
+explains why, and details are saved to `startup-log.txt`.
 **Mac/Linux:** run `./start.sh` (or `python3 run.py`).
+
+**Sign in** with a demo account (password `demo1234`), or click one on the
+sign-in page:
+
+| Username | Role | Can use |
+|---|---|---|
+| `tech` | Technician | Inbox, review, Kroll entry, follow-ups, directory |
+| `pharmacist` | Pharmacist | All of the above, plus the audit log |
+| `owner` | Owner | Everything, plus settings, the monthly report and staff accounts |
+
+The inbox opens with a five-step **demo tour** of a "Tuesday morning". Last
+month is seeded with **illustrative** history so the owner report has numbers;
+the app labels it as demo data everywhere it appears.
+
+**Start over:** sign in as owner, then Settings → Demo data → Reset (or run
+`python -m pharmafax.demo`). Choose "Start empty" (or `python -m pharmafax.demo
+--empty`) to get the first-run screen that creates a real owner account.
+Nothing is deleted: the old database, with its audit log, is moved to
+`data/backups/`.
 
 Or step by step:
 
 ```bash
 pip install -r requirements.txt
-python -m pharmafax.synthetic --n 60 --seed 42
+python -m pharmafax.demo
 python -m uvicorn pharmafax.app:create_app --factory --reload
 ```
-
-Open http://127.0.0.1:8000, click **Load synthetic faxes**, then **Draft fields
-for all new faxes**, and open any fax.
 
 By default the app uses the **mock extractor**. It reads the generator's answer
 key and adds deliberate mistakes, some of them marked high confidence, so you
@@ -80,7 +102,9 @@ touches real faxes:
 - [ ] Commercial API terms, data processing agreement, and zero data retention requested from the AI provider
 - [ ] Hosting, database and file storage in a Canadian cloud region, encrypted, with MFA and access logs
 - [ ] Cloud fax provider that stores data in Canada
-- [ ] Real authentication with named accounts (replacing the free-text reviewer name)
+- [x] Named accounts with roles, hashed passwords, session expiry and sign-in lockout (done in the prototype)
+- [ ] Sign-in hardened for hosting: HTTPS only (Secure cookies), MFA for owners, password policy agreed with the pharmacy
+- [ ] Demo mode off: reset to an empty install and remove the demo accounts
 - [ ] Retention and deletion policy implemented, covering printed Kroll entry sheets (they hold patient data on paper: shred after entry)
 - [ ] Copy-to-clipboard reviewed with the pharmacy: values copied for Kroll stay on the pharmacy's own computer
 - [ ] Free-text boxes (reject reasons, directory names, notes) checked for patient data in the privacy impact assessment

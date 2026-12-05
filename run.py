@@ -89,15 +89,14 @@ def install_missing() -> None:
 def ensure_demo_data() -> None:
     os.environ.setdefault("HEALTHOS_DATA_DIR", str(HERE / "data"))
     sys.path.insert(0, str(HERE))
-    from pharmafax import config
-    from pharmafax.synthetic import generate
+    from pharmafax import config, demo
 
-    if (config.synthetic_dir() / "manifest.json").exists():
-        say("Fake faxes: OK")
+    if config.db_path().exists():
+        say("Data: OK (to start over, use Settings > Demo data, signed in as owner)")
         return
-    say("Creating 60 fake faxes (first run only)...")
-    generate(n=60, seed=42)
-    say("Fake faxes: created")
+    say("First run: creating the demo pharmacy (about 15 seconds)...")
+    demo.build()
+    say("Demo data: created")
 
 
 def free_port(start: int = 8000) -> int:
@@ -125,6 +124,8 @@ def main() -> None:
         say(f"healthOS is starting at {url}")
         say("Your browser will open in a moment. Keep this window open while you use the app.")
         say("To stop: close this window (or press Ctrl+C).")
+        say("")
+        say("Demo sign-in: username owner, tech or pharmacist, password demo1234")
         say("")
         threading.Timer(2.5, lambda: webbrowser.open(url)).start()
 

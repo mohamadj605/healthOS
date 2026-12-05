@@ -98,7 +98,7 @@
       if (count) count.textContent = `${done} of ${checks.length}`;
       if (bar) bar.style.width = (checks.length ? (done / checks.length) * 100 : 100) + "%";
       card?.classList.toggle("done", done === checks.length);
-      const named = reviewer && reviewer.value.trim().length > 0;
+      const named = !reviewer || reviewer.value.trim().length > 0; // signed-in accounts need no name box
       const ready = done === checks.length && named;
       approve.setAttribute("aria-disabled", String(!ready));
       if (hint) {
@@ -124,11 +124,10 @@
       if (approve.getAttribute("aria-disabled") === "true") {
         e.preventDefault();
         const first = checks.find((c) => !c.checked);
-        if (!reviewer.value.trim()) reviewer.focus();
+        if (reviewer && !reviewer.value.trim()) reviewer.focus();
         else if (first) { first.closest(".field").scrollIntoView({ behavior: "smooth", block: "center" }); first.focus(); }
       }
-      const other = $("#reject-reviewer");
-      if (other) other.value = reviewer.value;
+
     });
     // Jump between flagged fields with Tab-like keys
     document.addEventListener("keydown", (e) => {
@@ -146,7 +145,6 @@
   const dlg = $("#reject-dialog");
   if (dlg) {
     $$("[data-open-reject]").forEach((b) => b.addEventListener("click", () => {
-      const name = $("#reviewer")?.value; if (name) $("#reject-reviewer").value = name;
       dlg.showModal(); $("#reject-reason").focus();
     }));
     $$("[data-close]", dlg).forEach((b) => b.addEventListener("click", () => dlg.close()));
@@ -182,6 +180,13 @@
       const btn = $(`[data-key="${e.key}"]`);
       if (btn) { e.preventDefault(); copyRow(btn); }
     });
+  }
+
+  // ---- Demo tour: remember if it was hidden ----
+  const tour = $("#tour");
+  if (tour) {
+    if (localStorage.getItem("tourHidden") === "1") tour.open = false;
+    tour.addEventListener("toggle", () => localStorage.setItem("tourHidden", tour.open ? "0" : "1"));
   }
 
   // ---- Queue navigation: J / K ----

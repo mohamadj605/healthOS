@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Your account{% endblock %}
+{% block body %}
+<div class="page-head"><div><h1>Your account</h1><p>{{ me.display_name }} · {{ me.username }} · {{ role_labels[me.role] }}</p></div></div>
+<form method="post" action="/account/password" class="card narrow">
+  <div class="card-head"><h2>Change password</h2></div>
+  <div class="card-body stack">
+    <div class="form-row"><label for="c">Current password</label><input class="input" id="c" name="current" type="password" autocomplete="current-password" required></div>
+    <div class="form-row"><label for="n1">New password (8+ characters)</label><input class="input" id="n1" name="new" type="password" autocomplete="new-password" minlength="8" required></div>
+    <div class="form-row"><label for="n2">New password again</label><input class="input" id="n2" name="new2" type="password" autocomplete="new-password" minlength="8" required></div>
+  </div>
+  <div class="kroll-foot"><span class="muted small">You'll be signed out everywhere and asked to sign in again.</span><span class="grow"></span><button class="btn btn-primary">Change password</button></div>
+</form>
+{% endblock %}

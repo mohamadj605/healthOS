@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Staff accounts{% endblock %}
+{% block body %}
+<div class="page-head"><div><h1>Staff accounts</h1>
+  <p>Everyone signs in with their own account, so the audit log shows who did what. Accounts are deactivated, never deleted.</p></div></div>
+
+<div class="card">
+  <table class="table">
+    <thead><tr><th>Name</th><th>Username</th><th>Role</th><th>Status</th><th>Reset password</th><th></th></tr></thead>
+    <tbody>
+    {% for u in users %}
+      <tr {% if not u.active %}class="muted"{% endif %}>
+        <td><b>{{ u.display_name }}</b>{% if u.id == me.id %} <span class="badge plain type">You</span>{% endif %}</td>
+        <td class="mono">{{ u.username }}</td>
+        <td>
+          <form method="post" action="/users/{{ u.id }}/update" class="btn-group">
+            <input type="hidden" name="action" value="role">
+            <select class="input" name="role" style="width:auto" onchange="this.form.submit()" aria-label="Role for {{ u.username }}">
+              {% for r in roles %}<option value="{{ r }}" {% if r == u.role %}selected{% endif %}>{{ role_labels[r] }}</option>{% endfor %}
+            </select>
+          </form>
+        </td>
+        <td>{% if u.active %}<span class="badge approved">Active</span>{% else %}<span class="badge new">Deactivated</span>{% endif %}</td>
+        <td>
+          <form method="post" action="/users/{{ u.id }}/update" class="btn-group">
+            <input type="hidden" name="action" value="password">
+            <input class="input" name="password" type="password" placeholder="New password" minlength="8" required style="width:160px" autocomplete="new-password">
+            <button class="btn btn-sm">Set</button>
+          </form>
+        </td>
+        <td>
+          {% if u.id != me.id %}
+          <form method="post" action="/users/{{ u.id }}/update">
+            <input type="hidden" name="action" value="{{ 'deactivate' if u.active else 'reactivate' }}">
+            <button class="btn btn-sm {% if u.active %}btn-danger{% endif %}">{{ "Deactivate" if u.active else "Reactivate" }}</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<form method="post" action="/users/add" class="card" style="margin-top:16px">
+  <div class="card-head"><h2>{{ icon("plus", 16) }} Add a staff account</h2><span class="muted small">Tell them the password in person; they can change it under Account</span></div>
+  <div class="form-grid">
+    <label><span>Name</span><input class="input" name="display_name" required></label>
+    <label><span>Username</span><input class="input" name="username" required placeholder="e.g. sam"></label>
+    <label><span>Role</span><select class="input" name="role">{% for r in roles %}<option value="{{ r }}">{{ role_labels[r] }}</option>{% endfor %}</select></label>
+    <label><span>Starting password</span><input class="input" name="password" type="password" minlength="8" required autocomplete="new-password"></label>
+  </div>
+  <div class="kroll-foot"><span class="muted small">Technician: daily fax work · Pharmacist: + audit log · Owner: + settings, report, accounts</span><span class="grow"></span><button class="btn btn-primary btn-sm">Add account</button></div>
+</form>
+{% endblock %}

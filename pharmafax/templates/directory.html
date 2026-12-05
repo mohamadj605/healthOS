@@ -27,7 +27,6 @@
         <form method="post" action="/directory/{{ r.id }}/edit">
           <div class="form-grid" style="padding:0">
             {% for c in cols %}<label><span>{{ dir_labels[c] }}</span><input class="input" name="{{ c }}" value="{{ r[c] or '' }}" {% if c == 'name' %}required{% endif %}></label>{% endfor %}
-            <label><span>Your name</span><input class="input" name="user" value="{{ reviewer }}" required></label>
           </div>
           <div class="btn-group" style="margin-top:10px"><button class="btn btn-primary btn-sm">Save</button><a class="btn btn-sm" href="/directory">Cancel</a></div>
         </form>
@@ -55,7 +54,6 @@
     <input type="hidden" name="next" value="/directory">
     <div class="form-grid">
       {% for c in cols %}<label><span>{{ dir_labels[c] }}</span><input class="input" name="{{ c }}" {% if c == 'name' %}required{% endif %}></label>{% endfor %}
-      <label><span>Your name</span><input class="input" name="user" value="{{ reviewer }}" required></label>
     </div>
     <div class="kroll-foot"><span class="grow"></span><button class="btn btn-primary btn-sm">{{ icon("plus") }} Add</button></div>
   </form>

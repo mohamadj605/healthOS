@@ -1,6 +1,8 @@
 # healthOS product plan: prototype to pilot-ready v1
 
-Status: draft for team review, December 2026. Nothing here has been validated with
+Status: draft for team review, December 2026. **Built so far:** B1–B8, B10 and a
+light B9 (reply suggestions a person confirms). Still open: full B9 (after the
+"where do refill requests start?" interviews), B11–B14. Nothing here has been validated with
 owners yet. Every number is an **assumption to validate** unless it is a cited fact.
 
 ## 1. Positioning

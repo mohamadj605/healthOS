@@ -240,6 +240,45 @@ def mark_entered(conn, doc_id: int, user: str, on_hold: bool = False) -> None:
     conn.commit()
 
 
+def hold_state(conn, doc) -> dict:
+    """Where an on-hold fax stands: waiting, reply received, or resolved."""
+    if not doc["entered_on_hold"]:
+        return {"state": None}
+    if doc["hold_resolved_at"]:
+        return {"state": "resolved"}
+    answered = [r for r in followups.for_document(conn, doc["id"])
+                if r["kind"] == "missing_info" and r["status"] == "answered"]
+    if answered:
+        return {"state": "reply_received", "request": answered[-1]}
+    return {"state": "waiting"}
+
+
+def resolve_hold(conn, doc_id: int, user: str) -> None:
+    """The prescriber's missing details arrived and Kroll has been updated.
+
+    Only possible once a missing-info follow-up for this fax is marked
+    answered, so the reply is always on record first.
+    """
+    user = (user or "").strip()
+    if not user:
+        raise WorkflowError("Sign in first.")
+    doc = get_document(conn, doc_id)
+    st = hold_state(conn, doc)
+    if st["state"] == "resolved":
+        raise WorkflowError(f"Already updated by {doc['hold_resolved_by']}.")
+    if st["state"] != "reply_received":
+        raise WorkflowError("Mark the prescriber's reply as received in Follow-ups first.")
+    req = st["request"]
+    reply = f" on fax #{req['answer_document_id']}" if req["answer_document_id"] else ""
+    note = f"Missing details received{reply}; Kroll updated"
+    conn.execute(
+        "UPDATE documents SET hold_resolved_at=?, hold_resolved_by=?, status_note=? WHERE id=?",
+        (stamp(), user, note, doc_id),
+    )
+    audit(conn, f"user:{user}", "hold_resolved", doc_id, note=f"follow-up #{req['id']}{reply}")
+    conn.commit()
+
+
 def draft_missing_info_fax(conn, doc_id: int, reviewer: str) -> int:
     """Create a template-based draft asking the prescriber for missing items,
     and open a follow-up so it is tracked until the clinic answers.

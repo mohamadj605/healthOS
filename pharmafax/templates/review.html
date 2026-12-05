@@ -106,7 +106,6 @@
 
       <div class="actionbar">
         <span class="muted small hint" id="approve-hint"></span>
-        <input class="input" id="reviewer" name="reviewer" value="{{ reviewer }}" placeholder="Your name" aria-label="Your name" autocomplete="name">
         <span class="grow" style="flex:0 1 auto"></span>
         <button type="button" class="btn btn-danger" data-open-reject>Reject</button>
         <button class="btn btn-primary" id="approve-btn">{{ icon("check") }} Approve transcription</button>
@@ -124,9 +123,6 @@
           </div>
           <div class="chips">{% for r in reject_reasons %}<button type="button" class="chip">{{ r }}</button>{% endfor %}</div>
           <p class="muted small" style="margin:0">Use a chip where you can. Typed reasons are kept out of the owner report.</p>
-          <div class="form-row"><label for="reject-reviewer">Your name</label>
-            <input class="input" id="reject-reviewer" name="reviewer" value="{{ reviewer }}" required>
-          </div>
         </div>
         <div class="foot"><button type="button" class="btn" data-close>Cancel</button><button class="btn btn-danger-solid">Reject fax</button></div>
       </form>
@@ -140,6 +136,17 @@
         Missing: {% for n in missing %}{{ short_labels[n] }}{% if not loop.last %}, {% endif %}{% endfor %}. Ask the prescriber before processing.</div></div>
     {% else %}
       <div class="banner ok">{{ icon("check-circle") }}<div><b>Approved and complete</b>The transcription was checked by a person and is ready to enter in the pharmacy system.</div></div>
+    {% endif %}
+
+    {% if hold.state == "reply_received" %}
+    <div class="banner info-b">{{ icon("mail") }}<div style="flex:1"><b>The prescriber replied</b>
+      Follow-up #{{ hold.request.id }} was marked answered by {{ hold.request.closed_by }} on {{ local_time(hold.request.closed_at) }}{% if hold.request.answer_document_id %} (<a href="/doc/{{ hold.request.answer_document_id }}">fax #{{ hold.request.answer_document_id }}</a>){% endif %}.
+      Add the missing details to the prescription in Kroll, then record it here.
+      <form method="post" action="/doc/{{ doc.id }}/hold-resolved" style="margin-top:8px">
+        <button class="btn btn-primary btn-sm">{{ icon("check") }} Kroll updated with the missing details</button>
+      </form></div></div>
+    {% elif hold.state == "resolved" %}
+    <div class="banner ok">{{ icon("check-circle") }}<div><b>Hold resolved</b>Missing details added in Kroll by {{ doc.hold_resolved_by }} · {{ local_time(doc.hold_resolved_at) }}.</div></div>
     {% endif %}
 
     {% if doc.status == "approved" %}
@@ -165,19 +172,17 @@
       <div class="kroll-foot">
       {% if doc.entered_at %}
         <span class="entered {% if doc.entered_on_hold %}hold{% endif %}">{{ icon("clock" if doc.entered_on_hold else "check-circle") }}<span>
-          {% if doc.entered_on_hold %}Entered on hold, waiting for prescriber{% else %}Entered in Kroll{% endif %} by <b>{{ doc.entered_by }}</b> · {{ local_time(doc.entered_at) }}</span></span>
+          {% if doc.entered_on_hold and doc.hold_resolved_at %}Entered on hold, completed later{% elif doc.entered_on_hold %}Entered on hold, waiting for prescriber{% else %}Entered in Kroll{% endif %} by <b>{{ doc.entered_by }}</b> · {{ local_time(doc.entered_at) }}</span></span>
       {% elif missing %}
         <div class="hold-note">{{ icon("alert") }}<span><b>Incomplete:</b> {% for n in missing %}{{ short_labels[n] }}{% if not loop.last %}, {% endif %}{% endfor %}.
           You can enter it in Kroll on hold. It won't count as done until the prescriber replies.</span></div>
         <form method="post" action="/doc/{{ doc.id }}/mark-entered" class="btn-group" style="width:100%">
           <input type="hidden" name="on_hold" value="1">
-          <input class="input" name="user" value="{{ reviewer }}" placeholder="Your name" aria-label="Your name" required style="max-width:180px">
           <span class="grow"></span>
           <button class="btn">{{ icon("clock") }} Entered on hold, waiting for prescriber</button>
         </form>
       {% else %}
         <form method="post" action="/doc/{{ doc.id }}/mark-entered" class="btn-group" style="width:100%">
-          <input class="input" name="user" value="{{ reviewer }}" placeholder="Your name" aria-label="Your name" required style="max-width:180px">
           <span class="grow"></span>
           <button class="btn btn-primary">{{ icon("check") }} Entered in Kroll</button>
         </form>
@@ -192,7 +197,6 @@
         {{ kind_labels[m.kind] }} for the same patient and prescriber, {{ request_status_labels[m.status]|lower }} since {{ local_time(m.faxed_at or m.created_at) }}.
         <form method="post" action="/requests/{{ m.id }}/mark-answered" class="btn-group" style="margin-top:8px">
           <input type="hidden" name="answer_document_id" value="{{ doc.id }}"><input type="hidden" name="next" value="/doc/{{ doc.id }}">
-          <input class="input" name="user" value="{{ reviewer }}" placeholder="Your name" required style="width:150px">
           <button class="btn btn-sm">Yes, mark #{{ m.id }} answered by this fax</button>
         </form></div></div>
     {% endfor %}
@@ -204,7 +208,6 @@
         {% set open_req = requests|selectattr("status", "in", ["drafted", "faxed"])|list %}
         {% if missing and not open_req %}
         <form method="post" action="/doc/{{ doc.id }}/draft-missing-info" class="btn-group">
-          <input class="input" name="reviewer" value="{{ reviewer }}" placeholder="Your name" style="width:150px" required>
           <button class="btn btn-primary btn-sm">{{ icon("mail") }} Draft missing-info fax</button>
         </form>
         {% endif %}
@@ -225,7 +228,6 @@
           {% if req and req.status == "drafted" %}
           <form method="post" action="/requests/{{ req.id }}/mark-faxed" class="btn-group" style="margin-top:10px">
             <input type="hidden" name="next" value="/doc/{{ doc.id }}">
-            <input class="input" name="user" value="{{ reviewer }}" placeholder="Your name" required style="width:150px">
             <button class="btn btn-sm btn-primary">I faxed it</button>
             <span class="muted small">Starts the reply clock.</span>
           </form>
@@ -245,7 +247,6 @@
         {% for c in ("name", "registration_no", "clinic_name", "phone", "fax") %}
         <label><span>{{ dir_labels[c] }}</span><input class="input" name="{{ c }}" value="{{ dir_info.suggest[c] or '' }}"></label>
         {% endfor %}
-        <label><span>Your name</span><input class="input" name="user" value="{{ reviewer }}" required></label>
       </div>
       <div class="kroll-foot"><span class="grow"></span><button class="btn btn-sm">{{ icon("plus") }} Add to directory</button></div>
     </form>
@@ -297,7 +298,7 @@
           <div><b>{{ r.actor.replace("user:", "").replace("system:", "System · ") }}</b>
             {{ {"ingest": "received the fax", "extract_draft": "drafted the fields", "edit": "changed", "confirm": "confirmed",
                 "approve": "approved the transcription", "reject": "rejected the fax", "draft_created": "drafted a follow-up fax",
-                "blocked_possible_real_data": "blocked the fax", "entered_kroll": "entered it in Kroll", "entered_kroll_on_hold": "entered it in Kroll on hold",
+                "blocked_possible_real_data": "blocked the fax", "entered_kroll": "entered it in Kroll", "entered_kroll_on_hold": "entered it in Kroll on hold", "hold_resolved": "added the missing details in Kroll",
                 "directory_add": "added the prescriber to the directory", "request_opened": "opened",
                 "request_faxed": "faxed", "request_answered": "marked answered", "request_closed_no_reply": "closed without reply"}.get(r.action, r.action) }}
             {% if r.field %}<b>{{ labels.get(r.field, r.field) }}</b>{% endif %}

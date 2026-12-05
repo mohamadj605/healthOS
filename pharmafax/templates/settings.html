@@ -1,6 +1,18 @@
 {% extends "base.html" %}
 {% from "_icons.html" import icon %}
-{% block title %}Settings{% endblock %}
+{% block title %}Settings
+<form method="post" action="/settings/reset-demo" class="card narrow" style="margin-top:16px">
+  <div class="card-head"><div><h2>Demo data</h2>
+    <div class="muted small">{% if demo_mode %}This install is in demo mode: demo accounts and seeded, illustrative history.{% else %}This install has no demo data.{% endif %}</div></div></div>
+  <div class="card-body stack">
+    <label class="radio"><input type="radio" name="mode" value="demo" checked> <span><b>Reset to the demo</b> · a fresh "Tuesday morning" plus last month's illustrative history, for owner demos</span></label>
+    <label class="radio"><input type="radio" name="mode" value="empty"> <span><b>Start empty</b> · no data and no accounts; you'll create the owner account next</span></label>
+    <div class="note">{{ icon("info") }}<span>Nothing is deleted: the current database, including its audit log, is moved to <code>data/backups</code>. Everyone is signed out.</span></div>
+    <div class="form-row"><label for="confirm">Type RESET to confirm</label><input class="input" id="confirm" name="confirm" autocomplete="off" style="max-width:160px" required></div>
+  </div>
+  <div class="kroll-foot"><span class="grow"></span><button class="btn btn-danger">Reset</button></div>
+</form>
+{% endblock %}
 {% block body %}
 <div class="page-head">
   <div><h1>Settings</h1><p>Your pharmacy's details for drafts and printed sheets, and the baseline used to estimate time saved.</p></div>
@@ -20,9 +32,20 @@
     <div class="note">{{ icon("info") }}<span>Changes are recorded in the audit log with your name.</span></div>
   </div>
   <div class="kroll-foot">
-    <input class="input" name="user" value="{{ reviewer }}" placeholder="Your name" aria-label="Your name" required style="max-width:200px">
     <span class="grow"></span>
     <button class="btn btn-primary">{{ icon("check") }} Save settings</button>
   </div>
+</form>
+
+<form method="post" action="/settings/reset-demo" class="card narrow" style="margin-top:16px">
+  <div class="card-head"><div><h2>Demo data</h2>
+    <div class="muted small">{% if demo_mode %}This install is in demo mode: demo accounts and seeded, illustrative history.{% else %}This install has no demo data.{% endif %}</div></div></div>
+  <div class="card-body stack">
+    <label class="radio"><input type="radio" name="mode" value="demo" checked> <span><b>Reset to the demo</b> · a fresh "Tuesday morning" plus last month's illustrative history, for owner demos</span></label>
+    <label class="radio"><input type="radio" name="mode" value="empty"> <span><b>Start empty</b> · no data and no accounts; you'll create the owner account next</span></label>
+    <div class="note">{{ icon("info") }}<span>Nothing is deleted: the current database, including its audit log, is moved to <code>data/backups</code>. Everyone is signed out.</span></div>
+    <div class="form-row"><label for="confirm">Type RESET to confirm</label><input class="input" id="confirm" name="confirm" autocomplete="off" style="max-width:160px" required></div>
+  </div>
+  <div class="kroll-foot"><span class="grow"></span><button class="btn btn-danger">Reset</button></div>
 </form>
 {% endblock %}

@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import timedelta
 from pathlib import Path
 from urllib.parse import quote
 
@@ -14,7 +15,7 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from . import config, db, directory, followups, report, settings, timing, workflow
+from . import auth, config, db, demo, directory, followups, report, settings, timing, workflow
 from .clock import age_text, duration_text, now, parse
 from .extract import ExtractionError, get_extractor
 from .schema import (
@@ -29,7 +30,27 @@ TEMPLATES.env.globals.update(
     kind_labels=followups.KIND_LABELS, request_status_labels=followups.STATUS_LABELS,
     overdue_days=followups.OVERDUE_DAYS, reject_reasons=report.REJECT_REASONS, local_time=lambda v: parse(v).astimezone().strftime("%Y-%m-%d %H:%M") if v else "",
 )
+TEMPLATES.env.globals.update(role_labels=auth.ROLE_LABELS, demo_password=demo.DEMO_PASSWORD)
 WAIT_WARN_SECONDS = 2 * 3600  # queue aging: "over 2 h" (an assumption to check with owners)
+
+
+SESSION_COOKIE = "healthos_session"
+PUBLIC_PATHS = ("/login", "/setup", "/static/")
+# Pages limited by role. Anything not listed is open to every signed-in user.
+ROLE_PAGES = {
+    "/settings": ("owner",),
+    "/report": ("owner",),
+    "/users": ("owner",),
+    "/audit": ("pharmacist", "owner"),
+}
+INBOX_DAYS = 3  # the inbox shows open work plus anything received in the last few days
+
+
+def allowed(path: str, role: str) -> bool:
+    for prefix, roles in ROLE_PAGES.items():
+        if path == prefix or path.startswith(prefix + "/") or path.startswith(prefix + "?"):
+            return role in roles
+    return True
 
 
 def _safe_next(url: str | None, default: str) -> str:
@@ -50,10 +71,28 @@ def create_app(conn=None, extractor=None) -> FastAPI:
 
     @app.middleware("http")
     async def serialize_db_access(request: Request, call_next):
-        if request.url.path.startswith("/static/"):
+        path = request.url.path
+        if path.startswith("/static/"):
             return await call_next(request)
         async with db_lock:
+            c = app.state.conn
+            request.state.user = None
+            if not auth.has_users(c):
+                if path != "/setup":
+                    return RedirectResponse("/setup", status_code=303)
+            elif not path.startswith(PUBLIC_PATHS):
+                user = auth.user_for_token(c, request.cookies.get(SESSION_COOKIE))
+                if user is None:
+                    nxt = path + (("?" + request.url.query) if request.url.query else "")
+                    return RedirectResponse("/login?next=" + quote(nxt), status_code=303)
+                request.state.user = user
+                if not allowed(path, user["role"]):
+                    return TEMPLATES.TemplateResponse(
+                        request, "forbidden.html", page_ctx(request, active=""), status_code=403)
             return await call_next(request)
+
+    def me(request: Request) -> str:
+        return request.state.user["username"]
 
     def ext():
         if app.state.extractor is None:
@@ -68,35 +107,150 @@ def create_app(conn=None, extractor=None) -> FastAPI:
             q.append("err=" + quote(err))
         return RedirectResponse(url + ("?" + "&".join(q) if q else ""), status_code=303)
 
-    def with_name(resp, user: str):
-        if (user or "").strip():
-            resp.set_cookie("reviewer", user.strip(), samesite="strict")
-        return resp
-
-    def page(request: Request, name: str, **ctx) -> HTMLResponse:
+    def page_ctx(request: Request, **ctx) -> dict:
         c = app.state.conn
+        user = getattr(request.state, "user", None)
         ctx.update(
             nav_followups=followups.counts(c),
             nav_to_enter=c.execute(
-                "SELECT COUNT(*) FROM documents WHERE status='approved' AND entered_at IS NULL"
+                "SELECT COUNT(*) FROM documents d WHERE (d.status='approved' AND d.entered_at IS NULL)"
+                " OR (d.entered_on_hold=1 AND d.hold_resolved_at IS NULL AND EXISTS (SELECT 1 FROM requests r"
+                "     WHERE r.document_id=d.id AND r.kind='missing_info' AND r.status='answered'))"
             ).fetchone()[0],
             request=request,
             extractor_mode=config.extractor_name() if app.state.extractor is None else app.state.extractor.name,
             msg=request.query_params.get("msg"),
             err=request.query_params.get("err"),
-            reviewer=request.cookies.get("reviewer", ""),
+            me=user,
+            reviewer=user["username"] if user else "",
+            can=lambda path: user is not None and allowed(path, user["role"]),
+            demo_mode=demo.is_demo(c),
         )
-        return TEMPLATES.TemplateResponse(request, name, ctx)
+        return ctx
+
+    def page(request: Request, name: str, **ctx) -> HTMLResponse:
+        return TEMPLATES.TemplateResponse(request, name, page_ctx(request, **ctx))
+
+    # --- Sign-in ------------------------------------------------------------
+    def start_session(token: str, nxt: str):
+        resp = back(_safe_next(nxt, "/"))
+        resp.set_cookie(SESSION_COOKIE, token, httponly=True, samesite="strict",
+                        max_age=auth.SESSION_HOURS * 3600)
+        return resp
+
+    @app.get("/login", response_class=HTMLResponse)
+    def login_page(request: Request, next: str = "/"):
+        return page(request, "login.html", next=_safe_next(next, "/"), active="")
+
+    @app.post("/login")
+    def login(username: str = Form(""), password: str = Form(""), next: str = Form("/")):
+        try:
+            token = auth.login(app.state.conn, username, password)
+        except auth.AuthError as e:
+            return back("/login?next=" + quote(_safe_next(next, "/")), err=str(e))
+        return start_session(token, next)
+
+    @app.post("/logout")
+    def logout(request: Request):
+        auth.logout(app.state.conn, request.cookies.get(SESSION_COOKIE))
+        resp = back("/login", msg="Signed out.")
+        resp.delete_cookie(SESSION_COOKIE)
+        return resp
+
+    @app.get("/setup", response_class=HTMLResponse)
+    def setup_page(request: Request):
+        if auth.has_users(app.state.conn):
+            return back("/login")
+        return page(request, "setup.html", active="")
+
+    @app.post("/setup")
+    def setup(username: str = Form(""), display_name: str = Form(""), password: str = Form(""),
+              password2: str = Form("")):
+        c = app.state.conn
+        if auth.has_users(c):
+            return back("/login")
+        if password != password2:
+            return back("/setup", err="The two passwords don't match.")
+        try:
+            auth.create_user(c, "system:setup", username, display_name, "owner", password)
+            token = auth.login(c, username, password)
+        except auth.AuthError as e:
+            return back("/setup", err=str(e))
+        return start_session(token, "/settings")
+
+    @app.post("/setup/demo")
+    def setup_demo():
+        if auth.has_users(app.state.conn):
+            return back("/login")
+        app.state.conn.close()
+        demo.build()
+        app.state.conn = db.connect()
+        return back("/login", msg="Demo loaded. Sign in with one of the demo accounts below.")
+
+    @app.get("/account", response_class=HTMLResponse)
+    def account_page(request: Request):
+        return page(request, "account.html", active="account")
+
+    @app.post("/account/password")
+    def account_password(request: Request, current: str = Form(""), new: str = Form(""), new2: str = Form("")):
+        if new != new2:
+            return back("/account", err="The two new passwords don't match.")
+        try:
+            auth.change_own_password(app.state.conn, request.state.user, current, new)
+        except auth.AuthError as e:
+            return back("/account", err=str(e))
+        return back("/login", msg="Password changed. Sign in again.")
+
+    # --- User accounts (owner) ------------------------------------------------
+    @app.get("/users", response_class=HTMLResponse)
+    def users_page(request: Request):
+        return page(request, "users.html", users=auth.list_users(app.state.conn), roles=auth.ROLES, active="users")
+
+    @app.post("/users/add")
+    def users_add(request: Request, username: str = Form(""), display_name: str = Form(""),
+                  role: str = Form(""), password: str = Form("")):
+        try:
+            auth.create_user(app.state.conn, f"user:{me(request)}", username, display_name, role, password)
+        except auth.AuthError as e:
+            return back("/users", err=str(e))
+        return back("/users", msg=f"Account {username.strip().lower()} created. Give them the password in person.")
+
+    @app.post("/users/{user_id}/update")
+    def users_update(request: Request, user_id: int, role: str = Form(""), action: str = Form(""),
+                     password: str = Form("")):
+        c, actor = app.state.conn, f"user:{me(request)}"
+        try:
+            if action == "role":
+                auth.set_role(c, actor, user_id, role)
+            elif action in ("deactivate", "reactivate"):
+                if user_id == request.state.user["id"]:
+                    raise auth.AuthError("You can't deactivate your own account.")
+                auth.set_active(c, actor, user_id, action == "reactivate")
+            elif action == "password":
+                auth.set_password(c, actor, user_id, password)
+            else:
+                raise auth.AuthError("Unknown action.")
+        except auth.AuthError as e:
+            return back("/users", err=str(e))
+        return back("/users", msg="Saved.")
 
     @app.get("/", response_class=HTMLResponse)
     def inbox(request: Request):
         c = app.state.conn
+        since = timing.local_day_bounds(now() - timedelta(days=INBOX_DAYS - 1))[0]
         docs = c.execute(
             """SELECT d.*,
                       (SELECT COUNT(*) FROM fields f WHERE f.document_id = d.id AND f.ai_confidence = 'low') AS flagged
-               FROM documents d ORDER BY d.received_at, d.id"""
+               FROM documents d
+               WHERE d.received_at >= ? OR d.status IN ('new', 'needs_review')
+                  OR (d.status = 'approved' AND d.entered_at IS NULL)
+                  OR (d.entered_on_hold = 1 AND d.hold_resolved_at IS NULL)
+               ORDER BY d.received_at, d.id""", (since,)
         ).fetchall()
-        counts = {r["status"]: r["n"] for r in c.execute("SELECT status, COUNT(*) n FROM documents GROUP BY status")}
+        counts: dict[str, int] = {}
+        for d in docs:
+            counts[d["status"]] = counts.get(d["status"], 0) + 1
+        holds = {d["id"]: workflow.hold_state(c, d)["state"] for d in docs if d["entered_on_hold"]}
         ref = now()
         waiting = [d for d in docs if d["status"] in ("new", "needs_review")]
         over_2h = sum(1 for d in waiting if (ref - parse(d["received_at"])).total_seconds() > WAIT_WARN_SECONDS)
@@ -114,7 +268,8 @@ def create_app(conn=None, extractor=None) -> FastAPI:
         first_review = next((d["id"] for d in docs if d["status"] == "needs_review"), None)
         return page(request, "inbox.html", docs=docs, counts=counts, incomplete=incomplete, total=len(docs),
                     over_2h=over_2h, wait_warn=WAIT_WARN_SECONDS, to_enter=to_enter, today=today,
-                    first_review=first_review, summaries=summaries, ref=ref, parse=parse, active="inbox")
+                    first_review=first_review, summaries=summaries, ref=ref, holds=holds,
+                    replies=[i for i, st in holds.items() if st == "reply_received"], inbox_days=INBOX_DAYS, parse=parse, active="inbox")
 
     @app.post("/ingest")
     def ingest():
@@ -166,7 +321,7 @@ def create_app(conn=None, extractor=None) -> FastAPI:
         c = app.state.conn
         ctx = doc_context(doc_id)
         doc, fields, final = ctx["doc"], ctx["fields"], ctx["final"]
-        user = request.cookies.get("reviewer", "")
+        user = me(request)
         if doc["status"] == "needs_review":
             timing.start(c, doc_id, "review", user)
         elif doc["status"] == "approved" and not doc["entered_at"]:
@@ -204,7 +359,7 @@ def create_app(conn=None, extractor=None) -> FastAPI:
             doc_types=DOCUMENT_TYPES, drafts=drafts, history=history, next_id=next_id, prev_id=prev_id,
             missing=missing, groups=FIELD_GROUPS, queue_left=len(ids), active="inbox",
             dir_info=dir_info, dir_labels=directory.LABELS, requests=followups.for_document(c, doc_id),
-            matches=matches, draft_sources=draft_sources, timings={r["phase"]: r["s"] for r in timings},
+            matches=matches, draft_sources=draft_sources, hold=workflow.hold_state(c, doc), timings={r["phase"]: r["s"] for r in timings},
         )
 
     @app.get("/doc/{doc_id}/entry-sheet", response_class=HTMLResponse)
@@ -218,7 +373,8 @@ def create_app(conn=None, extractor=None) -> FastAPI:
         return TEMPLATES.TemplateResponse(request, "entry_sheet.html", {**ctx, "approver": approver, "now": now()})
 
     @app.post("/doc/{doc_id}/mark-entered")
-    def mark_entered(doc_id: int, user: str = Form(""), on_hold: str = Form("")):
+    def mark_entered(request: Request, doc_id: int, on_hold: str = Form("")):
+        user = me(request)
         try:
             workflow.mark_entered(app.state.conn, doc_id, user, on_hold=on_hold == "1")
         except workflow.WorkflowError as e:
@@ -228,7 +384,15 @@ def create_app(conn=None, extractor=None) -> FastAPI:
             "SELECT id FROM documents WHERE status='approved' AND entered_at IS NULL ORDER BY received_at, id LIMIT 1"
         ).fetchone()
         msg = "Recorded as entered on hold, waiting for the prescriber." if on_hold == "1" else "Marked as entered in Kroll."
-        return with_name(back(f"/doc/{nxt['id']}" if nxt else "/", msg=msg), user)
+        return back(f"/doc/{nxt['id']}" if nxt else "/", msg=msg)
+
+    @app.post("/doc/{doc_id}/hold-resolved")
+    def hold_resolved(request: Request, doc_id: int):
+        try:
+            workflow.resolve_hold(app.state.conn, doc_id, me(request))
+        except workflow.WorkflowError as e:
+            return back(f"/doc/{doc_id}", err=str(e))
+        return back(f"/doc/{doc_id}", msg="Recorded: missing details received and Kroll updated.")
 
     @app.get("/doc/{doc_id}/image")
     def image(doc_id: int):
@@ -236,12 +400,13 @@ def create_app(conn=None, extractor=None) -> FastAPI:
             doc = workflow.get_document(app.state.conn, doc_id)
         except workflow.WorkflowError:
             raise HTTPException(404)
-        return FileResponse(config.synthetic_dir() / doc["filename"], media_type="image/png")
+        name = doc["source_file"] or doc["filename"]
+        return FileResponse(config.synthetic_dir() / name, media_type="image/png")
 
     @app.post("/doc/{doc_id}/approve")
     async def approve(request: Request, doc_id: int):
         form = await request.form()
-        reviewer = str(form.get("reviewer", ""))
+        reviewer = me(request)
         values = {n: str(form.get(f"value__{n}", "")) for n in FIELDS}
         confirmed = {n for n in FIELDS if form.get(f"confirm__{n}") == "on"}
         try:
@@ -250,23 +415,25 @@ def create_app(conn=None, extractor=None) -> FastAPI:
             )
         except workflow.WorkflowError as e:
             return back(f"/doc/{doc_id}", err=str(e))
-        return with_name(back(f"/doc/{doc_id}", msg="Transcription approved and logged."), reviewer)
+        return back(f"/doc/{doc_id}", msg="Transcription approved and logged.")
 
     @app.post("/doc/{doc_id}/reject")
-    def reject(doc_id: int, reviewer: str = Form(""), reason: str = Form("")):
+    def reject(request: Request, doc_id: int, reason: str = Form("")):
+        reviewer = me(request)
         try:
             workflow.reject(app.state.conn, doc_id, reviewer, reason)
         except workflow.WorkflowError as e:
             return back(f"/doc/{doc_id}", err=str(e))
-        return with_name(back(f"/doc/{doc_id}", msg="Rejected and logged."), reviewer)
+        return back(f"/doc/{doc_id}", msg="Rejected and logged.")
 
     @app.post("/doc/{doc_id}/draft-missing-info")
-    def draft(doc_id: int, reviewer: str = Form("")):
+    def draft(request: Request, doc_id: int):
+        reviewer = me(request)
         try:
             workflow.draft_missing_info_fax(app.state.conn, doc_id, reviewer)
         except workflow.WorkflowError as e:
             return back(f"/doc/{doc_id}", err=str(e))
-        return with_name(back(f"/doc/{doc_id}", msg="Draft created and added to Follow-ups. Fax it from your own system, then click \"I faxed it\"."), reviewer)
+        return back(f"/doc/{doc_id}", msg="Draft created and added to Follow-ups. Fax it from your own system, then click \"I faxed it\".")
 
     # --- Prescriber directory ------------------------------------------------
     @app.get("/directory", response_class=HTMLResponse)
@@ -278,7 +445,7 @@ def create_app(conn=None, extractor=None) -> FastAPI:
     @app.post("/directory/add")
     async def directory_add(request: Request):
         form = await request.form()
-        user = str(form.get("user", ""))
+        user = me(request)
         doc_id = str(form.get("source_doc_id", "")) or None
         nxt = _safe_next(str(form.get("next", "")), "/directory")
         try:
@@ -286,18 +453,18 @@ def create_app(conn=None, extractor=None) -> FastAPI:
                           int(doc_id) if doc_id and doc_id.isdigit() else None)
         except directory.DirectoryError as e:
             return back(nxt, err=str(e))
-        return with_name(back(nxt, msg="Added to the prescriber directory."), user)
+        return back(nxt, msg="Added to the prescriber directory.")
 
     @app.post("/directory/{prescriber_id}/edit")
     async def directory_edit(request: Request, prescriber_id: int):
         form = await request.form()
-        user = str(form.get("user", ""))
+        user = me(request)
         try:
             changed = directory.update(app.state.conn, prescriber_id, user,
                                        {c: str(form.get(c, "")) for c in directory.COLUMNS})
         except directory.DirectoryError as e:
             return back("/directory", err=str(e))
-        return with_name(back("/directory", msg="Saved." if changed else "No changes."), user)
+        return back("/directory", msg="Saved." if changed else "No changes.")
 
     # --- Follow-ups -----------------------------------------------------------
     @app.get("/requests", response_class=HTMLResponse)
@@ -309,32 +476,34 @@ def create_app(conn=None, extractor=None) -> FastAPI:
                     is_overdue=followups.is_overdue, waiting_since=followups.waiting_since, active="requests")
 
     @app.post("/requests/log-refill")
-    def log_refill(user: str = Form(""), patient_name: str = Form(""), drug_name: str = Form(""),
+    def log_refill(request: Request, patient_name: str = Form(""), drug_name: str = Form(""),
                    prescriber_id: str = Form(""), prescriber_name: str = Form(""), prescriber_fax: str = Form(""),
                    detail: str = Form("")):
+        user = me(request)
         try:
             rid = followups.log_refill_request(
                 app.state.conn, user, patient_name, drug_name, int(prescriber_id) if prescriber_id.isdigit() else None,
                 prescriber_name, prescriber_fax, detail)
         except (followups.FollowupError, directory.DirectoryError) as e:
             return back("/requests", err=str(e))
-        return with_name(back("/requests", msg=f"Refill request #{rid} logged as faxed."), user)
+        return back("/requests", msg=f"Refill request #{rid} logged as faxed.")
 
     def request_action(fn, request_id: int, user: str, nxt: str, msg: str, *args):
         try:
             fn(app.state.conn, request_id, user, *args)
         except followups.FollowupError as e:
             return back(nxt, err=str(e))
-        return with_name(back(nxt, msg=msg), user)
+        return back(nxt, msg=msg)
 
     @app.post("/requests/{request_id}/mark-faxed")
-    def request_faxed(request_id: int, user: str = Form(""), next: str = Form("")):
-        return request_action(followups.mark_faxed, request_id, user, _safe_next(next, "/requests"),
+    def request_faxed(request: Request, request_id: int, next: str = Form("")):
+        return request_action(followups.mark_faxed, request_id, me(request), _safe_next(next, "/requests"),
                               f"Follow-up #{request_id} marked as faxed.")
 
     @app.post("/requests/{request_id}/mark-answered")
-    def request_answered(request_id: int, user: str = Form(""), answer_document_id: str = Form(""),
+    def request_answered(request: Request, request_id: int, answer_document_id: str = Form(""),
                          next: str = Form("")):
+        user = me(request)
         ans = answer_document_id.strip().lstrip("#")
         if ans and not ans.isdigit():
             return back(_safe_next(next, "/requests"), err="Fax # must be a number from the inbox.")
@@ -342,8 +511,8 @@ def create_app(conn=None, extractor=None) -> FastAPI:
                               f"Follow-up #{request_id} marked as answered.", int(ans) if ans else None)
 
     @app.post("/requests/{request_id}/close")
-    def request_close(request_id: int, user: str = Form(""), next: str = Form("")):
-        return request_action(followups.close_no_reply, request_id, user, _safe_next(next, "/requests"),
+    def request_close(request: Request, request_id: int, next: str = Form("")):
+        return request_action(followups.close_no_reply, request_id, me(request), _safe_next(next, "/requests"),
                               f"Follow-up #{request_id} closed without a reply.")
 
     # --- Settings and owner report ----------------------------------------------
@@ -355,12 +524,24 @@ def create_app(conn=None, extractor=None) -> FastAPI:
     @app.post("/settings")
     async def settings_save(request: Request):
         form = await request.form()
-        user = str(form.get("user", ""))
+        user = me(request)
         try:
             changed = settings.save_settings(app.state.conn, user, {k: str(form.get(k, "")) for k in settings.SETTINGS})
         except settings.SettingsError as e:
             return back("/settings", err=str(e))
-        return with_name(back("/settings", msg=f"Saved {len(changed)} change(s)." if changed else "No changes."), user)
+        return back("/settings", msg=f"Saved {len(changed)} change(s)." if changed else "No changes.")
+
+    @app.post("/settings/reset-demo")
+    def reset_demo(request: Request, mode: str = Form(""), confirm: str = Form("")):
+        if confirm.strip().upper() != "RESET":
+            return back("/settings", err='Type RESET to confirm.')
+        app.state.conn.close()
+        result = demo.build(empty=mode == "empty")
+        app.state.conn = db.connect()
+        resp = back("/setup" if result["empty"] else "/login",
+                    msg="Reset done. The previous database was kept in data/backups.")
+        resp.delete_cookie(SESSION_COOKIE)
+        return resp
 
     @app.get("/report", response_class=HTMLResponse)
     def report_view(request: Request, month: str = ""):
@@ -380,6 +561,7 @@ def create_app(conn=None, extractor=None) -> FastAPI:
     @app.get("/audit", response_class=HTMLResponse)
     def audit_view(request: Request):
         rows = app.state.conn.execute("SELECT * FROM audit_log ORDER BY id DESC LIMIT 500").fetchall()
-        return page(request, "audit.html", rows=rows, active="audit")
+        names = {u["username"]: u["display_name"] for u in auth.list_users(app.state.conn)}
+        return page(request, "audit.html", rows=rows, names=names, active="audit")
 
     return app
